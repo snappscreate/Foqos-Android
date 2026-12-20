@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +37,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.foqos.android.ui.home.HomeViewModel
 import com.foqos.android.service.session.TimedActionSettings
 import com.foqos.android.service.session.TimedActionSettingsStore
+import com.foqos.android.service.session.TimedActionProof
+import com.foqos.android.ui.activitylab.ReusablePhysicalCatalog
+import com.foqos.android.data.model.PhysicalUnblockItem
+import com.foqos.android.data.model.PhysicalUnblockType
 
 /** Configuration is global: the shield can start only one action timer at a time. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -48,6 +53,10 @@ fun TimedActionSettingsScreen(
     val profiles = state.profiles
     val context = LocalContext.current
     val store = remember(context) { TimedActionSettingsStore(context) }
+    val catalog = remember(context) { ReusablePhysicalCatalog(context) }
+    val availableCredentials = (
+        catalog.items() + profiles.flatMap { it.physicalUnblockItems }
+    ).distinctBy { it.id }
     var draft by remember { mutableStateOf(store.read()) }
     var saved by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -87,13 +96,64 @@ fun TimedActionSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("一時休止するために必要なアクション", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = draft.requiredAction,
-                onValueChange = { draft = draft.copy(requiredAction = it.take(150)); saved = false },
-                label = { Text("完了する作業・動作") },
-                supportingText = { Text("現在は「完了した」ボタンによる自己申告。AI判定は行わない。") },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            listOf(
+                TimedActionProof.MANUAL to "自己申告（完了ボタン）",
+                TimedActionProof.NFC to "NFCタグ",
+                TimedActionProof.QR to "QRコード",
+            ).forEach { (mode, title) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = draft.proof == mode,
+                        onClick = {
+                            draft = draft.copy(proof = mode, credentialId = null, credentialCode = null)
+                            saved = false
+                        },
+                    )
+                    Text(title)
+                }
+            }
+            if (draft.proof == TimedActionProof.MANUAL) {
+                OutlinedTextField(
+                    value = draft.requiredAction,
+                    onValueChange = {
+                        draft = draft.copy(requiredAction = it.take(150))
+                        saved = false
+                    },
+                    label = { Text("完了する作業・動作") },
+                    supportingText = { Text("自己申告で完了する設定だよ。") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                val requestedType = if (draft.proof == TimedActionProof.NFC)
+                    PhysicalUnblockType.NFC else PhysicalUnblockType.QR_CODE
+                Text("使用する登録済み${if (draft.proof == TimedActionProof.NFC) "NFCタグ" else "QRコード"}",
+                    style = MaterialTheme.typography.titleSmall)
+                val available = availableCredentials.filter {
+                    it.type == requestedType && it.codeValue.isNotBlank()
+                }
+                if (available.isEmpty()) {
+                    Text("登録済みのコードがないよ。先にプロファイルのNFC・QR登録から追加してね。",
+                        color = MaterialTheme.colorScheme.error)
+                }
+                available.forEach { credential ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = draft.credentialId == credential.id,
+                            onClick = {
+                                draft = draft.copy(
+                                    credentialId = credential.id,
+                                    credentialCode = PhysicalUnblockItem.normalizeCodeValue(
+                                        credential.codeValue),
+                                )
+                                saved = false
+                            },
+                        )
+                        Text(credential.name)
+                    }
+                }
+                Text("登録済みのタグ・コードと一致したときだけ完了。期限切れならアラームは止まるけど、休止報酬は付かない。",
+                    style = MaterialTheme.typography.bodySmall)
+            }
             Text("休止先として選べるプロファイル", style = MaterialTheme.typography.titleMedium)
             if (profiles.isEmpty()) Text("プロファイルを作成するとここに表示されるよ")
             profiles.forEach { profile ->
@@ -137,8 +197,16 @@ fun TimedActionSettingsScreen(
                     draft.defaultDeadlineMinutes > draft.maxDeadlineMinutes ||
                     draft.defaultPauseMinutes > draft.maxPauseMinutes ||
                     draft.maxPauseMinutes > 180 ||
-                    draft.alarmRepeatMinutes !in 1..180
-                if (invalid) error = "初期値は最大値以下にしてね。休止時間と繰り返し間隔の上限は180分。"
+                    draft.alarmRepeatMinutes !in 1..180 ||
+                    (draft.proof != TimedActionProof.MANUAL &&
+                        (draft.credentialId.isNullOrBlank() ||
+                            draft.credentialCode.isNullOrBlank() ||
+                            availableCredentials.none { item ->
+                                item.id == draft.credentialId &&
+                                    item.type == if (draft.proof == TimedActionProof.NFC)
+                                        PhysicalUnblockType.NFC else PhysicalUnblockType.QR_CODE
+                            }))
+                if (invalid) error = "初期値・上限またはNFC/QRの選択を確認してね。休止時間と繰り返し間隔の上限は180分。"
                 else {
                     val ok = store.save(draft)
                     saved = ok

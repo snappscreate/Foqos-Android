@@ -112,7 +112,7 @@ class ProfileUnlockPolicyStore(context: Context) {
     fun isReady(profile: BlockedProfile): Boolean {
         if (!configured(profile.id)) return true // Legacy strategy compatibility.
         val policy = read(profile.id)
-        fun valid(method: UnlockMethod, id: String?): Boolean {
+        fun valid(method: UnlockMethod, id: String?, allowSoleFallback: Boolean = false): Boolean {
             return when (method) {
                 UnlockMethod.MANUAL -> true
                 UnlockMethod.NFC, UnlockMethod.QR -> {
@@ -122,7 +122,7 @@ class ProfileUnlockPolicyStore(context: Context) {
                         it.type == type && it.codeValue.isNotBlank()
                     }
                     if (id != null) candidates.any { it.id == id }
-                    else candidates.size == 1
+                    else allowSoleFallback && candidates.size == 1
                     // Existing profiles with exactly one registered tag can reuse it
                     // when a newly enabled pause method has no explicit credential ID.
                 }
@@ -151,7 +151,7 @@ class ProfileUnlockPolicyStore(context: Context) {
                         set.conditionIds.isNotEmpty() && set.conditionIds.all { it in registered }
                     }
                 }
-                else -> valid(method, policy.pauseCredentialFor(method))
+                else -> valid(method, policy.pauseCredentialFor(method), allowSoleFallback = true)
             }
         }
     }

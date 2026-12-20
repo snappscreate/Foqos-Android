@@ -405,7 +405,29 @@ class ProfileEditViewModel @Inject constructor(
                     "位置連動を保存するには、正確な位置情報とバックグラウンド位置情報の許可が必要だよ") }
                 return@launch
             }
-            val validationProfile = current.draft.copy(physicalUnblockItems = edits.linkedPhysicalItems)
+            // The credential picker can show a previously selected shared tag even
+            // if an older profile never linked that tag into its own saved record.
+            // Resolve and link those exact IDs before validating and saving.
+            val library = com.foqos.android.ui.activitylab.ReusablePhysicalCatalog(context).items()
+            val selected = edits.policy
+            val usedCredentials = buildList {
+                if (selected.stop == com.foqos.android.ui.activitylab.UnlockMethod.NFC ||
+                    selected.stop == com.foqos.android.ui.activitylab.UnlockMethod.QR)
+                    selected.stopCredentialId?.let(::add)
+                for (method in selected.enabledPauseMethods()) {
+                    selected.pauseCredentialFor(method)?.let(::add)
+                }
+            }
+            val mergedCredentials = edits.linkedPhysicalItems.toMutableList()
+            usedCredentials.forEach { id ->
+                if (mergedCredentials.none { it.id == id }) {
+                    library.firstOrNull { it.id == id && it.codeValue.isNotBlank() }?.let {
+                        mergedCredentials.add(it)
+                    }
+                }
+            }
+            edits.linkedPhysicalItems = mergedCredentials
+            val validationProfile = current.draft.copy(physicalUnblockItems = mergedCredentials)
             fun chosenCredentialValid(method: com.foqos.android.ui.activitylab.UnlockMethod, id: String?): Boolean {
                 if (method != com.foqos.android.ui.activitylab.UnlockMethod.NFC &&
                     method != com.foqos.android.ui.activitylab.UnlockMethod.QR) return true
@@ -461,7 +483,7 @@ class ProfileEditViewModel @Inject constructor(
                 updatedAt = Instant.now(),
             )
 
-            val saved = if (!current.isPersisted) profileRepository.create(toSave) else profileRepository.saveEditorDraft(toSave)
+            val saved = if (!current.isPersisted) profileRepository.create(toSave) else profileRepository.saveEditorDraftWithPhysicalItems(toSave)
             fullScreenStore.save(saved.id, current.fullScreenEnabled, current.fullScreenAllowedPackages)
             fullScreenStore.saveUrls(saved.id, current.fullScreenAllowedUrls)
             try {

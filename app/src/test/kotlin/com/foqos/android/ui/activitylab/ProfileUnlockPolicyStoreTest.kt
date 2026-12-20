@@ -67,6 +67,32 @@ class ProfileUnlockPolicyStoreTest {
         assertThat(store.configured(id)).isFalse()
     }
 
+    @Test fun manualStopWithNewNfcPauseUsesOnlyUniqueRegisteredTag() {
+        val id = uniqueProfile()
+        val policy = ProfileUnlockPolicyStore(context)
+        val one = PhysicalUnblockItem(
+            id = "nfc-one", name = "NFC 1",
+            type = PhysicalUnblockType.NFC, codeValue = "tag-one",
+        )
+        val two = one.copy(id = "nfc-two", codeValue = "tag-two")
+        try {
+            policy.save(id, ProfileUnlockPolicy(
+                stop = UnlockMethod.MANUAL,
+                pause = UnlockMethod.MANUAL,
+                pauseMethods = setOf(UnlockMethod.NFC),
+            ))
+            val profile = BlockedProfile(
+                id = id, name = "Manual stop", strategyId = "manual",
+                physicalUnblockItems = listOf(one),
+            )
+            assertThat(policy.isReady(profile)).isTrue()
+            assertThat(policy.isReady(profile.copy(physicalUnblockItems = listOf(one, two))))
+                .isFalse()
+            assertThat(policy.isReady(profile.copy(physicalUnblockItems = emptyList())))
+                .isFalse()
+        } finally { policy.delete(id) }
+    }
+
     @Test fun selectedCredentialMustExistInThatProfile() {
         val id = uniqueProfile()
         val store = ProfileUnlockPolicyStore(context)

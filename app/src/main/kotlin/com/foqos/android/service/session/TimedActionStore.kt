@@ -39,7 +39,6 @@ class TimedActionStore(context: Context) {
     }.getOrNull()
 
     fun start(
-        title: String,
         deadlineMinutes: Int,
         targetProfileId: String?,
         targetSessionId: String?,

@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.foqos.android.ui.home.HomeViewModel
 import com.foqos.android.service.session.TimedActionSettings
 import com.foqos.android.service.session.TimedActionSettingsStore
+import com.foqos.android.service.session.FullScreenModeStore
 import com.foqos.android.service.session.TimedActionProof
 import com.foqos.android.ui.activitylab.ReusablePhysicalCatalog
 import com.foqos.android.data.model.PhysicalUnblockItem
@@ -53,6 +54,10 @@ fun TimedActionSettingsScreen(
     val profiles = state.profiles
     val context = LocalContext.current
     val store = remember(context) { TimedActionSettingsStore(context) }
+    val fullScreenStore = remember(context) { FullScreenModeStore(context) }
+    val editingLocked = state.loading || state.activeSessions.any { session ->
+        fullScreenStore.enabled(session.profileId)
+    }
     val catalog = remember(context) { ReusablePhysicalCatalog(context) }
     val availableCredentials = (
         catalog.items() + profiles.flatMap { it.physicalUnblockItems }
@@ -72,6 +77,7 @@ fun TimedActionSettingsScreen(
                 }
             },
             label = { Text(title) },
+            enabled = !editingLocked,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -95,6 +101,14 @@ fun TimedActionSettingsScreen(
                 .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (editingLocked) {
+                Text(
+                    if (state.loading) "プロファイルの状態を確認中。設定はまだ変更できないよ。"
+                    else "全画面ブロックのプロファイルが稼働中のため、期限付きアクションの設定は変更できないよ。完全停止すると編集できる。",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             Text("一時休止するために必要なアクション", style = MaterialTheme.typography.titleMedium)
             listOf(
                 TimedActionProof.MANUAL to "自己申告（完了ボタン）",
@@ -103,6 +117,7 @@ fun TimedActionSettingsScreen(
             ).forEach { (mode, title) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(
+                        enabled = !editingLocked,
                         selected = draft.proof == mode,
                         onClick = {
                             draft = draft.copy(proof = mode, credentialId = null, credentialCode = null)
@@ -119,6 +134,7 @@ fun TimedActionSettingsScreen(
                         draft = draft.copy(requiredAction = it.take(150))
                         saved = false
                     },
+                    enabled = !editingLocked,
                     label = { Text("完了する作業・動作") },
                     supportingText = { Text("自己申告で完了する設定だよ。") },
                     modifier = Modifier.fillMaxWidth(),
@@ -138,6 +154,7 @@ fun TimedActionSettingsScreen(
                 available.forEach { credential ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(
+                            enabled = !editingLocked,
                             selected = draft.credentialId == credential.id,
                             onClick = {
                                 draft = draft.copy(
@@ -159,6 +176,7 @@ fun TimedActionSettingsScreen(
             profiles.forEach { profile ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
+                        enabled = !editingLocked,
                         checked = profile.id in draft.eligibleProfileIds,
                         onCheckedChange = { enabled ->
                             draft = draft.copy(eligibleProfileIds =
@@ -192,7 +210,17 @@ fun TimedActionSettingsScreen(
                 style = MaterialTheme.typography.bodySmall)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (saved) Text("保存したよ", color = MaterialTheme.colorScheme.primary)
-            Button(onClick = {
+            Button(
+                enabled = !editingLocked,
+                onClick = {
+                // Recheck live session state, not only the previous composition snapshot.
+                if (viewModel.uiState.value.loading ||
+                    viewModel.uiState.value.activeSessions.any { session ->
+                        fullScreenStore.enabled(session.profileId)
+                    }) {
+                    error = "全画面ブロック稼働中は変更できないよ。完全停止してから保存してね。"
+                    return@Button
+                }
                 val requiredType = when (draft.proof) {
                     TimedActionProof.NFC -> PhysicalUnblockType.NFC
                     TimedActionProof.QR -> PhysicalUnblockType.QR_CODE

@@ -103,6 +103,8 @@ fun BlockScreenContent(
     periodicPauseAvailable: Boolean = false,
     periodicPauseRemainingSeconds: Long = 0L,
     onActivatePeriodicPause: () -> Unit = {},
+    onTimedAction: (() -> Unit)? = null,
+    timedActionLabel: String? = null,
     onReservePause: (() -> Unit)? = null,
     reservationLabel: String? = null,
     fullScreenMode: Boolean = false,
@@ -247,6 +249,16 @@ fun BlockScreenContent(
                     ),
                 ) {
                     Text("動作判定の条件を選ぶ", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (onTimedAction != null) {
+                OutlinedButton(
+                    onClick = onTimedAction,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                ) {
+                    Text(timedActionLabel ?: "期限付きアクションを開始")
                 }
             }
 

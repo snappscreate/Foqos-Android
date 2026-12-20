@@ -167,24 +167,49 @@ class SessionManager @Inject constructor(
         com.foqos.android.service.session.TimedActionStore(appContext)
     }
 
-    /** A user-confirmed timed task can reward only the exact session selected at creation. */
+    /**
+     * NFC and QR completion require a scanned credential matching the proof frozen
+     * when the timed action began; UI-supplied IDs/text alone never authorize reward.
+     */
+    suspend fun completeTimedActionWithCode(
+        actionId: String, code: String,
+        proof: com.foqos.android.service.session.TimedActionProof,
+    ): Boolean = withContext(ioDispatcher) {
+        val action = timedActionStore.read() ?: return@withContext false
+        if (action.id != actionId || action.proof != proof ||
+            proof == com.foqos.android.service.session.TimedActionProof.MANUAL ||
+            action.credentialCode.isNullOrBlank() ||
+            com.foqos.android.data.model.PhysicalUnblockItem.normalizeCodeValue(code) !=
+                action.credentialCode) return@withContext false
+        finishTimedAction(actionId)
+    }
+
+    /** Manual completion is explicitly disallowed when the timer requires NFC or QR. */
     suspend fun completeTimedAction(actionId: String): Boolean = withContext(ioDispatcher) {
         val action = timedActionStore.read() ?: return@withContext false
-        if (action.id != actionId) return@withContext false
+        if (action.id != actionId ||
+            action.proof != com.foqos.android.service.session.TimedActionProof.MANUAL)
+            return@withContext false
+        finishTimedAction(actionId)
+    }
+
+    private suspend fun finishTimedAction(actionId: String): Boolean {
+        val action = timedActionStore.read() ?: return false
+        if (action.id != actionId) return false
         // Late completion stops the repeated alarm, but does not earn a pause.
         if (action.expired || System.currentTimeMillis() >= action.deadlineMillis) {
             timedActionStore.clear()
-            return@withContext true
+            return true
         }
         val profileId = action.targetProfileId
         val session = if (profileId != null) {
             sessionForProfile(profileId)?.takeIf {
                 it.id == action.targetSessionId && !it.isPauseActive() &&
                     !it.isBreakActive() && !locationStoreOutside(profileId)
-            } ?: return@withContext false
+            } ?: return false
         } else null
-        if (profileId != null && !pauseRetryAllowed(profileId)) return@withContext false
-        if (!timedActionStore.completeIfCurrent(actionId)) return@withContext false
+        if (profileId != null && !pauseRetryAllowed(profileId)) return false
+        if (!timedActionStore.completeIfCurrent(actionId)) return false
         if (session != null && action.pauseMinutes > 0) {
             beginPause(session, action.pauseMinutes)
         }

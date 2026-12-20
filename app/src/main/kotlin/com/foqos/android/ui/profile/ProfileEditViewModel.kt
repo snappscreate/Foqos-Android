@@ -416,9 +416,20 @@ class ProfileEditViewModel @Inject constructor(
                             com.foqos.android.data.model.PhysicalUnblockType.QR_CODE
                 }
             }
-            if (!chosenCredentialValid(edits.policy.stop, edits.policy.stopCredentialId) ||
-                !chosenCredentialValid(edits.policy.pause, edits.policy.pauseCredentialId)) {
-                _uiState.update { it.copy(configurationError = "停止・一時休止のNFC・QRタグを選択してね") }
+            val policy = edits.policy
+            val invalidStop = !chosenCredentialValid(policy.stop, policy.stopCredentialId)
+            val invalidPause = policy.enabledPauseMethods().any { method ->
+                when (method) {
+                    com.foqos.android.ui.activitylab.UnlockMethod.NFC,
+                    com.foqos.android.ui.activitylab.UnlockMethod.QR ->
+                        !chosenCredentialValid(method, policy.pauseCredentialFor(method))
+                    else -> false
+                }
+            }
+            if (invalidStop || invalidPause) {
+                _uiState.update { it.copy(configurationError =
+                    if (invalidPause) "有効にした一時休止用のNFC・QRタグを選んでね（停止条件が手動でも必要）"
+                    else "停止条件に使うNFC・QRタグを選んでね") }
                 return@launch
             }
             _uiState.update { it.copy(configurationError = null) }

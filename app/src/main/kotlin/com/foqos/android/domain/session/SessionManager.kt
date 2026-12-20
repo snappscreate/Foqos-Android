@@ -450,7 +450,11 @@ class SessionManager @Inject constructor(
             PhysicalUnblockType.QR_CODE -> com.foqos.android.ui.activitylab.UnlockMethod.QR
         }
         if (expected !in requested || locationStoreOutside(profileId)) return@withContext false
-        val chosenId = if (forPause) policy.pauseCredentialFor(expected) else policy.stopCredentialId
+        val chosenId = if (forPause) {
+            policy.pauseCredentialFor(expected) ?: profile.physicalUnblockItems.filter {
+                it.type == type && it.codeValue.isNotBlank()
+            }.singleOrNull()?.id
+        } else policy.stopCredentialId
         val chosen = profile.physicalUnblockItems.firstOrNull { it.id == chosenId && it.type == type }
             ?: return@withContext false
         if (com.foqos.android.data.model.PhysicalUnblockItem.normalizeCodeValue(chosen.codeValue) !=

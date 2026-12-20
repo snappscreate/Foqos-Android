@@ -213,9 +213,8 @@ class SessionManager @Inject constructor(
         if (session != null && action.pauseMinutes > 0) {
             beginPause(session, action.pauseMinutes)
         }
-        true
+        return true
     }
-
 
     private fun periodicAnchor(session: BlockedProfileSession): Long =
         maxOf(session.startTime.toEpochMilli(), session.pauseEndTime?.toEpochMilli() ?: 0L, session.breakEndTime?.toEpochMilli() ?: 0L)

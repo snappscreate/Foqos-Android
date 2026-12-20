@@ -422,7 +422,14 @@ class ProfileEditViewModel @Inject constructor(
                 when (method) {
                     com.foqos.android.ui.activitylab.UnlockMethod.NFC,
                     com.foqos.android.ui.activitylab.UnlockMethod.QR ->
-                        !chosenCredentialValid(method, policy.pauseCredentialFor(method))
+                        (!chosenCredentialValid(method, policy.pauseCredentialFor(method)) &&
+                            !(policy.pauseCredentialFor(method) == null &&
+                                validationProfile.physicalUnblockItems.count { item ->
+                                    item.codeValue.isNotBlank() && item.type ==
+                                        if (method == com.foqos.android.ui.activitylab.UnlockMethod.NFC)
+                                            com.foqos.android.data.model.PhysicalUnblockType.NFC
+                                        else com.foqos.android.data.model.PhysicalUnblockType.QR_CODE
+                                } == 1))
                     else -> false
                 }
             }

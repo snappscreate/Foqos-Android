@@ -170,8 +170,12 @@ class SessionManager @Inject constructor(
     /** A user-confirmed timed task can reward only the exact session selected at creation. */
     suspend fun completeTimedAction(actionId: String): Boolean = withContext(ioDispatcher) {
         val action = timedActionStore.read() ?: return@withContext false
-        if (action.id != actionId || action.expired ||
-            System.currentTimeMillis() >= action.deadlineMillis) return@withContext false
+        if (action.id != actionId) return@withContext false
+        // Late completion stops the repeated alarm, but does not earn a pause.
+        if (action.expired || System.currentTimeMillis() >= action.deadlineMillis) {
+            timedActionStore.clear()
+            return@withContext true
+        }
         val profileId = action.targetProfileId
         val session = if (profileId != null) {
             sessionForProfile(profileId)?.takeIf {

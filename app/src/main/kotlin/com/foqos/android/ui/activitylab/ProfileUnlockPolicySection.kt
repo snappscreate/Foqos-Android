@@ -152,8 +152,28 @@ fun ProfileUnlockPolicySection(
                     checked = method in methods,
                     enabled = !editingLocked,
                     onCheckedChange = { checked ->
-                        savePolicy(policy.copy(pauseMethods =
-                            if (checked) methods + method else methods - method))
+                        val updated = if (checked) methods + method else methods - method
+                        var next = policy.copy(pauseMethods = updated)
+                        if (checked && (method == UnlockMethod.NFC || method == UnlockMethod.QR)) {
+                            val type = if (method == UnlockMethod.NFC)
+                                PhysicalUnblockType.NFC else PhysicalUnblockType.QR_CODE
+                            val available = reusableItems.filter {
+                                it.type == type && it.codeValue.isNotBlank()
+                            }
+                            // If exactly one candidate exists, make it an actual selection,
+                            // not just a name shown in the drop-down.
+                            val picked = available.firstOrNull {
+                                it.id == policy.pauseCredentialFor(method)
+                            } ?: available.singleOrNull()
+                            if (picked != null) {
+                                editor.linkedPhysicalItems =
+                                    editor.linkedPhysicalItems.filterNot { it.id == picked.id } + picked
+                                next = if (method == UnlockMethod.NFC)
+                                    next.copy(pauseNfcCredentialId = picked.id)
+                                else next.copy(pauseQrCredentialId = picked.id)
+                            }
+                        }
+                        savePolicy(next)
                     },
                 )
                 Text(title)

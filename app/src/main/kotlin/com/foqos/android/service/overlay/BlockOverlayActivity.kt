@@ -20,6 +20,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.mutableIntStateOf
 import com.foqos.android.service.session.FullScreenModeStore
 import com.foqos.android.service.session.TimedActionStore
+import com.foqos.android.service.session.TimedActionProof
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.weight
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.foqos.android.ui.qr.QrScannerScreen
 import com.foqos.android.service.session.TimedActionSettingsStore
 import com.foqos.android.receiver.TimedActionReceiver
 import com.foqos.android.service.session.DefaultBrowserResolver
@@ -124,6 +131,8 @@ class BlockOverlayActivity : ComponentActivity() {
     private var boundaryDistance by mutableStateOf<String?>(null)
     private var shieldResumed by mutableStateOf(false)
     private var configuredStopRequested by mutableStateOf(false)
+    private var timedActionNfcProofRequested by mutableStateOf(false)
+    private var timedActionProofSuccessCount by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -209,11 +218,21 @@ class BlockOverlayActivity : ComponentActivity() {
                 var showFeaturedPicker by remember { mutableStateOf(false) }
                 var showPauseReservation by remember { mutableStateOf(false) }
                 var showTimedActionDialog by remember { mutableStateOf(false) }
+                var showTimedActionQrScanner by remember { mutableStateOf(false) }
+                var timedActionQrReading by remember { mutableStateOf(false) }
                 var timedActionMinutes by remember { mutableStateOf("10") }
                 var timedActionRewardMinutes by remember { mutableStateOf("5") }
                 var timedActionRewardProfileId by remember { mutableStateOf<String?>(null) }
                 var timedActionError by remember { mutableStateOf<String?>(null) }
                 var timedActionVersion by remember { mutableIntStateOf(0) }
+                LaunchedEffect(timedActionProofSuccessCount) {
+                    if (timedActionProofSuccessCount > 0) {
+                        showTimedActionDialog = false
+                        showTimedActionQrScanner = false
+                        timedActionNfcProofRequested = false
+                        timedActionVersion++
+                    }
+                }
                 var reservationDelayHours by remember { mutableStateOf("1") }
                 var reservationDelayMinutes by remember { mutableStateOf("0") }
                 var reservationDurationMinutes by remember { mutableStateOf("15") }
@@ -502,6 +521,8 @@ class BlockOverlayActivity : ComponentActivity() {
                             if (timedActionRewardProfileId !in config.eligibleProfileIds)
                                 timedActionRewardProfileId = null
                         }
+                        timedActionNfcProofRequested =
+                            timedAction?.proof == TimedActionProof.NFC
                         showTimedActionDialog = true
                     }) else null,
                     timedActionLabel = timedAction?.let { action ->
@@ -650,7 +671,7 @@ class BlockOverlayActivity : ComponentActivity() {
                     },
                 )
 
-                if (showTimedActionDialog && fullScreen) {
+                if (showTimedActionDialog && !showTimedActionQrScanner && fullScreen) {
                     val active = timedAction
                     val rules = timedActionSettingsStore.read()
                     val duration = timedActionMinutes.toIntOrNull()
@@ -665,7 +686,10 @@ class BlockOverlayActivity : ComponentActivity() {
                             (selectedTarget != null && reward != null &&
                                 reward in 1..rules.maxPauseMinutes))
                     AlertDialog(
-                        onDismissRequest = { showTimedActionDialog = false },
+                        onDismissRequest = {
+                            showTimedActionDialog = false
+                            timedActionNfcProofRequested = false
+                        },
                         title = { Text("期限付きアクション") },
                         text = {
                             Column(
@@ -690,6 +714,8 @@ class BlockOverlayActivity : ComponentActivity() {
                                         Text("期限内に完了すると、対象プロファイルを${active.pauseMinutes}分一時休止",
                                             style = MaterialTheme.typography.bodyMedium)
                                     }
+                                    when (active.proof) {
+                                        TimedActionProof.MANUAL -> {
                                     Button(
                                         modifier = Modifier.fillMaxWidth(),
                                         onClick = {
@@ -706,6 +732,23 @@ class BlockOverlayActivity : ComponentActivity() {
                                         },
                                     ) { Text(if (active.expired || remaining == 0L)
                                             "完了した（休止なし）" else "完了した") }
+                                        }
+                                        TimedActionProof.NFC -> {
+                                            Text("設定済みのNFCタグをスマホにかざして完了",
+                                                style = MaterialTheme.typography.titleMedium)
+                                            Text("タグを待機中…",
+                                                color = MaterialTheme.colorScheme.primary)
+                                        }
+                                        TimedActionProof.QR -> {
+                                            Button(
+                                                onClick = {
+                                                    timedActionNfcProofRequested = false
+                                                    showTimedActionQrScanner = true
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) { Text("QRコードを読み取る") }
+                                        }
+                                    }
                                     if (active.expired || remaining == 0L) {
                                         OutlinedButton(
                                             onClick = {
@@ -722,6 +765,7 @@ class BlockOverlayActivity : ComponentActivity() {
                                         ) { Text("アラームを止める（後で再通知）") }
                                     }
                                     OutlinedButton(onClick = {
+                                        timedActionNfcProofRequested = false
                                         timedActionStore.clear()
                                         timedActionVersion++
                                         showTimedActionDialog = false
@@ -802,7 +846,10 @@ class BlockOverlayActivity : ComponentActivity() {
                                     }
                                 },
                             ) { Text("開始する") }
-                            else TextButton(onClick = { showTimedActionDialog = false }) {
+                            else TextButton(onClick = {
+                                showTimedActionDialog = false
+                                timedActionNfcProofRequested = false
+                            }) {
                                 Text("閉じる")
                             }
                         },
@@ -812,6 +859,52 @@ class BlockOverlayActivity : ComponentActivity() {
                             }
                         },
                     )
+                }
+
+                if (showTimedActionQrScanner && fullScreen) {
+                    val active = timedAction
+                    Dialog(
+                        onDismissRequest = {
+                            showTimedActionQrScanner = false
+                            timedActionQrReading = false
+                        },
+                        properties = DialogProperties(usePlatformDefaultWidth = false),
+                    ) {
+                        Surface(modifier = Modifier.fillMaxSize()) {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                QrScannerScreen(
+                                    modifier = Modifier.weight(1f),
+                                    title = "期限付きアクションのQR認証",
+                                    subtitle = "設定画面で選んだQRコードを読み取ってね",
+                                    onCode = { code ->
+                                        if (!timedActionQrReading &&
+                                            active?.proof == TimedActionProof.QR) {
+                                            timedActionQrReading = true
+                                            scope.launch {
+                                                val success = sessionManager.completeTimedActionWithCode(
+                                                    active.id, code, TimedActionProof.QR)
+                                                showTimedActionQrScanner = false
+                                                timedActionQrReading = false
+                                                if (success) {
+                                                    timedActionVersion++
+                                                    showTimedActionDialog = false
+                                                    nfcScanMessage = "QRを認証してアクション完了！"
+                                                } else timedActionError =
+                                                    "QRが一致しないか、一時休止できない状態だよ"
+                                            }
+                                        }
+                                    },
+                                )
+                                TextButton(
+                                    onClick = {
+                                        showTimedActionQrScanner = false
+                                        timedActionQrReading = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("戻る") }
+                            }
+                        }
+                    }
                 }
 
                 if (showPauseReservation && state != null) {
@@ -1080,6 +1173,22 @@ class BlockOverlayActivity : ComponentActivity() {
     }
 
     private suspend fun processNfcCode(code: String) {
+        if (timedActionNfcProofRequested) {
+            val timed = TimedActionStore(this).read()
+            if (timed != null && timed.proof == TimedActionProof.NFC) {
+                val success = sessionManager.completeTimedActionWithCode(
+                    timed.id, code, TimedActionProof.NFC)
+                if (success) {
+                    timedActionNfcProofRequested = false
+                    timedActionProofSuccessCount++
+                    nfcScanMessage = "NFCを認証してアクション完了！"
+                } else {
+                    nfcScanMessage = "NFCが一致しないか、一時休止できない状態だよ"
+                }
+                return
+            }
+            timedActionNfcProofRequested = false
+        }
         val active = sessionManager.activeSessions.value
         val requested = intent.getStringExtra(EXTRA_PROFILE_ID)
         val matchingCredential = active.firstOrNull { candidate ->

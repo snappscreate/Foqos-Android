@@ -6,6 +6,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -18,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.mutableIntStateOf
 import com.foqos.android.service.session.FullScreenModeStore
+import com.foqos.android.service.session.TimedActionStore
 import com.foqos.android.service.session.DefaultBrowserResolver
 import com.foqos.android.service.session.FocusBlockedOverlayTracker
 import android.content.Intent
@@ -151,6 +153,7 @@ class BlockOverlayActivity : ComponentActivity() {
                 val allStates by blockingStateHolder.states.collectAsStateWithLifecycle()
                 val fullScreenStore = remember { FullScreenModeStore(this@BlockOverlayActivity) }
                 val scope = rememberCoroutineScope()
+                val timedActionStore = remember { TimedActionStore(this@BlockOverlayActivity) }
                 val activityUnlockStore = remember { ActivityUnlockStore(this@BlockOverlayActivity) }
                 val challengeSetStore = remember { com.foqos.android.ui.activitylab.ActivityChallengeSetStore(this@BlockOverlayActivity) }
                 var showActivityChoices by remember { mutableStateOf(false) }
@@ -200,6 +203,13 @@ class BlockOverlayActivity : ComponentActivity() {
                 var showAllowedApps by remember { mutableStateOf(false) }
                 var showFeaturedPicker by remember { mutableStateOf(false) }
                 var showPauseReservation by remember { mutableStateOf(false) }
+                var showTimedActionDialog by remember { mutableStateOf(false) }
+                var timedActionName by remember { mutableStateOf("") }
+                var timedActionMinutes by remember { mutableStateOf("10") }
+                var timedActionRewardMinutes by remember { mutableStateOf("5") }
+                var timedActionRewardProfileId by remember { mutableStateOf<String?>(null) }
+                var timedActionError by remember { mutableStateOf<String?>(null) }
+                var timedActionVersion by remember { mutableIntStateOf(0) }
                 var reservationDelayHours by remember { mutableStateOf("1") }
                 var reservationDelayMinutes by remember { mutableStateOf("0") }
                 var reservationDurationMinutes by remember { mutableStateOf("15") }
@@ -316,6 +326,10 @@ class BlockOverlayActivity : ComponentActivity() {
                     }
                 }
 
+
+                val timedAction = remember(periodicNow, timedActionVersion) {
+                    timedActionStore.read()
+                }
 
                 // Auto-finishes on session end or once a grant for this exact package is issued
                 // (by this screen's own "Open for N min" button below, or another path entirely).
@@ -473,6 +487,18 @@ class BlockOverlayActivity : ComponentActivity() {
                     sessionStartEpochMillis = state?.sessionStartEpochMillis ?: System.currentTimeMillis(),
                     sessionId = state?.sessionId,
                     softUnblockInfo = softUnblockInfo,
+                    onTimedAction = if (fullScreen) ({
+                        timedActionError = null
+                        if (timedAction == null && timedActionRewardProfileId == null) {
+                            timedActionRewardProfileId = state?.profileId
+                        }
+                        showTimedActionDialog = true
+                    }) else null,
+                    timedActionLabel = timedAction?.let { action ->
+                        val remaining = ((action.deadlineMillis - periodicNow) / 1000L).coerceAtLeast(0L)
+                        if (action.expired || remaining == 0L) "アクション：期限切れ"
+                        else "アクション：残り${remaining / 60}分${remaining % 60}秒"
+                    } ?: "期限付きアクションを開始",
                     onReservePause = if (state != null && !state.pauseActive && !state.breakActive &&
                         !state.locationSuspended) ({
                         reservationError = null
@@ -613,6 +639,154 @@ class BlockOverlayActivity : ComponentActivity() {
                         }
                     },
                 )
+
+                if (showTimedActionDialog && fullScreen) {
+                    val active = timedAction
+                    val duration = timedActionMinutes.toIntOrNull()
+                    val reward = timedActionRewardMinutes.toIntOrNull()
+                    val selectedTarget = candidates.firstOrNull {
+                        it.profileId == timedActionRewardProfileId &&
+                            !it.pauseActive && !it.breakActive && !it.locationSuspended
+                    }
+                    val allowed = timedActionName.isNotBlank() &&
+                        duration != null && duration in 1..180 &&
+                        (timedActionRewardProfileId == null ||
+                            (selectedTarget != null && reward != null && reward in 1..180))
+                    AlertDialog(
+                        onDismissRequest = { showTimedActionDialog = false },
+                        title = { Text("期限付きアクション") },
+                        text = {
+                            Column(
+                                modifier = Modifier.heightIn(max = 440.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (active != null) {
+                                    Text(active.title, style = MaterialTheme.typography.titleMedium)
+                                    val remaining = ((active.deadlineMillis - periodicNow) / 1000L)
+                                        .coerceAtLeast(0L)
+                                    Text(
+                                        if (active.expired || remaining == 0L) "期限切れ：アラーム対象"
+                                        else "残り ${remaining / 60}分${remaining % 60}秒",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = if (remaining == 0L) MaterialTheme.colorScheme.error
+                                            else MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text("完了は自己申告方式。AI撮影などによる確認は行わないよ。",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    if (active.targetProfileId != null) {
+                                        Text("期限内に完了すると、対象プロファイルを${active.pauseMinutes}分一時休止",
+                                            style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    if (!active.expired && remaining > 0L) {
+                                        Button(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                scope.launch {
+                                                    if (sessionManager.completeTimedAction(active.id)) {
+                                                        timedActionVersion++
+                                                        showTimedActionDialog = false
+                                                        nfcScanMessage = "アクション完了！"
+                                                    } else timedActionError =
+                                                        "完了できなかったよ。期限、待機時間、対象プロファイルの稼働を確認してね"
+                                                }
+                                            },
+                                        ) { Text("完了した") }
+                                    }
+                                    OutlinedButton(onClick = {
+                                        timedActionStore.clear()
+                                        timedActionVersion++
+                                        showTimedActionDialog = false
+                                    }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(if (active.expired || remaining == 0L) "期限切れを閉じる" else "中止する")
+                                    }
+                                } else {
+                                    OutlinedTextField(
+                                        value = timedActionName,
+                                        onValueChange = { timedActionName = it.take(100) },
+                                        label = { Text("やること（例：机を片付ける）") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                    )
+                                    OutlinedTextField(
+                                        value = timedActionMinutes,
+                                        onValueChange = {
+                                            if (it.length <= 3 && it.all(Char::isDigit)) timedActionMinutes = it
+                                        },
+                                        label = { Text("制限時間（分）：1〜180") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                    )
+                                    Text("成功時に一時休止するプロファイル（任意）",
+                                        style = MaterialTheme.typography.titleSmall)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        RadioButton(
+                                            selected = timedActionRewardProfileId == null,
+                                            onClick = { timedActionRewardProfileId = null },
+                                        )
+                                        Text("一時休止しない")
+                                    }
+                                    candidates.filter {
+                                        !it.pauseActive && !it.breakActive && !it.locationSuspended
+                                    }.distinctBy { it.profileId }.forEach { candidate ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            RadioButton(
+                                                selected = timedActionRewardProfileId == candidate.profileId,
+                                                onClick = { timedActionRewardProfileId = candidate.profileId },
+                                            )
+                                            Text(candidate.profileName)
+                                        }
+                                    }
+                                    if (timedActionRewardProfileId != null) {
+                                        OutlinedTextField(
+                                            value = timedActionRewardMinutes,
+                                            onValueChange = {
+                                                if (it.length <= 3 && it.all(Char::isDigit))
+                                                    timedActionRewardMinutes = it
+                                            },
+                                            label = { Text("成功時の一時休止（分）：1〜180") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                    Text("期限までに「完了した」を押さなければ、端末のアラーム音を鳴らすよ。端末のアラーム音量・省電力設定の影響を受ける。",
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                timedActionError?.let {
+                                    Text(it, color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            if (active == null) Button(
+                                enabled = allowed,
+                                onClick = {
+                                    val created = timedActionStore.start(
+                                        timedActionName, duration ?: 0,
+                                        selectedTarget?.profileId, selectedTarget?.sessionId,
+                                        if (selectedTarget != null) reward ?: 0 else 0,
+                                    )
+                                    if (created == null) timedActionError = "開始できなかったよ。設定を確認してね。"
+                                    else {
+                                        timedActionVersion++
+                                        showTimedActionDialog = false
+                                        nfcScanMessage = "アクションを開始したよ"
+                                    }
+                                },
+                            ) { Text("開始する") }
+                            else TextButton(onClick = { showTimedActionDialog = false }) {
+                                Text("閉じる")
+                            }
+                        },
+                        dismissButton = {
+                            if (active == null) TextButton(onClick = { showTimedActionDialog = false }) {
+                                Text("キャンセル")
+                            }
+                        },
+                    )
+                }
 
                 if (showPauseReservation && state != null) {
                     val minimumDelay = pausePolicies.reservationMinimumDelayMinutes

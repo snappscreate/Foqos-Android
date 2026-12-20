@@ -23,7 +23,6 @@ import com.foqos.android.service.session.TimedActionStore
 import com.foqos.android.service.session.TimedActionProof
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.weight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.foqos.android.ui.qr.QrScannerScreen
@@ -708,8 +707,17 @@ class BlockOverlayActivity : ComponentActivity() {
                                         color = if (remaining == 0L) MaterialTheme.colorScheme.error
                                             else MaterialTheme.colorScheme.primary,
                                     )
-                                    Text("完了は自己申告方式。AI撮影などによる確認は行わないよ。",
-                                        style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        when (active.proof) {
+                                            TimedActionProof.MANUAL ->
+                                                "完了ボタンによる自己申告。AI撮影は行わないよ。"
+                                            TimedActionProof.NFC ->
+                                                "登録したNFCタグで認証すると完了。"
+                                            TimedActionProof.QR ->
+                                                "登録したQRコードをスキャンすると完了。"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
                                     if (active.targetProfileId != null) {
                                         Text("期限内に完了すると、対象プロファイルを${active.pauseMinutes}分一時休止",
                                             style = MaterialTheme.typography.bodyMedium)
@@ -774,7 +782,11 @@ class BlockOverlayActivity : ComponentActivity() {
                                     }
                                 } else {
                                     Text(
-                                        "必要なアクション：${rules.requiredAction}",
+                                        when (rules.proof) {
+                                            TimedActionProof.MANUAL -> "必要なアクション：${rules.requiredAction}"
+                                            TimedActionProof.NFC -> "必要なアクション：NFCタグをかざす"
+                                            TimedActionProof.QR -> "必要なアクション：QRコードを読み取る"
+                                        },
                                         style = MaterialTheme.typography.titleMedium,
                                     )
                                     OutlinedTextField(

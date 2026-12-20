@@ -163,6 +163,30 @@ class SessionManager @Inject constructor(
 
     private val periodicAccessStore by lazy { PeriodicAccessStore(appContext) }
     private val pauseReservationStore by lazy { PauseReservationStore(appContext) }
+    private val timedActionStore by lazy {
+        com.foqos.android.service.session.TimedActionStore(appContext)
+    }
+
+    /** A user-confirmed timed task can reward only the exact session selected at creation. */
+    suspend fun completeTimedAction(actionId: String): Boolean = withContext(ioDispatcher) {
+        val action = timedActionStore.read() ?: return@withContext false
+        if (action.id != actionId || action.expired ||
+            System.currentTimeMillis() >= action.deadlineMillis) return@withContext false
+        val profileId = action.targetProfileId
+        val session = if (profileId != null) {
+            sessionForProfile(profileId)?.takeIf {
+                it.id == action.targetSessionId && !it.isPauseActive() &&
+                    !it.isBreakActive() && !locationStoreOutside(profileId)
+            } ?: return@withContext false
+        } else null
+        if (profileId != null && !pauseRetryAllowed(profileId)) return@withContext false
+        if (!timedActionStore.completeIfCurrent(actionId)) return@withContext false
+        if (session != null && action.pauseMinutes > 0) {
+            beginPause(session, action.pauseMinutes)
+        }
+        true
+    }
+
 
     private fun periodicAnchor(session: BlockedProfileSession): Long =
         maxOf(session.startTime.toEpochMilli(), session.pauseEndTime?.toEpochMilli() ?: 0L, session.breakEndTime?.toEpochMilli() ?: 0L)

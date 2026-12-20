@@ -297,11 +297,13 @@ class BlockOverlayActivity : ComponentActivity() {
                 }
                 LaunchedEffect(
                     state?.sessionId, targetPackage, shieldResumed,
-                    showFeaturedPicker, showAllowedApps, showActivityChoices, showPauseReservation, launchableFeatured,
+                    showFeaturedPicker, showAllowedApps, showActivityChoices, showPauseReservation,
+                    showTimedActionDialog, launchableFeatured,
                 ) {
                     // Pause during other dialogs; restart the countdown from 10 on close.
                     if (!fullScreen || !shieldResumed || locationPauseRequest ||
-                        showFeaturedPicker || showAllowedApps || showActivityChoices || showPauseReservation || launchableFeatured.isEmpty()) {
+                        showFeaturedPicker || showAllowedApps || showActivityChoices ||
+                        showPauseReservation || showTimedActionDialog || launchableFeatured.isEmpty()) {
                         return@LaunchedEffect
                     }
                     autoOpenCountdown = 10

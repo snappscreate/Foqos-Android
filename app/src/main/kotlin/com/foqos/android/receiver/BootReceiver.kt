@@ -49,6 +49,7 @@ class BootReceiver : BroadcastReceiver() {
                     }
                 }
                 sessionManager.rebuildStateAfterProcessRestart()
+                com.foqos.android.service.session.TimedActionStore(context).restoreAlarm()
                 LocationAutomationStore(context).readAll().forEach { rule ->
                     val manager = GeofenceManager(context)
                     if (manager.hasRequiredPermissions()) {

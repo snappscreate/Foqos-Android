@@ -17,6 +17,8 @@ data class TimedAction(
     val targetProfileId: String?,
     val targetSessionId: String?,
     val pauseMinutes: Int,
+    val proof: TimedActionProof = TimedActionProof.MANUAL,
+    val credentialCode: String? = null,
     val expired: Boolean = false,
 )
 
@@ -34,6 +36,9 @@ class TimedActionStore(context: Context) {
             targetProfileId = json.optString("profile").takeIf { it.isNotBlank() },
             targetSessionId = json.optString("session").takeIf { it.isNotBlank() },
             pauseMinutes = json.optInt("pause", 0),
+            proof = runCatching { TimedActionProof.valueOf(json.optString("proof")) }
+                .getOrDefault(TimedActionProof.MANUAL),
+            credentialCode = json.optString("credential_code").takeIf { it.isNotBlank() },
             expired = json.optBoolean("expired", false),
         )
     }.getOrNull()
@@ -45,7 +50,9 @@ class TimedActionStore(context: Context) {
         pauseMinutes: Int,
     ): TimedAction? {
         val rules = TimedActionSettingsStore(app).read()
-        if (read() != null || deadlineMinutes !in 1..rules.maxDeadlineMinutes ||
+        if (read() != null ||
+            (rules.proof != TimedActionProof.MANUAL && rules.credentialCode.isNullOrBlank()) ||
+            deadlineMinutes !in 1..rules.maxDeadlineMinutes ||
             pauseMinutes !in 0..rules.maxPauseMinutes ||
             (targetProfileId == null) != (targetSessionId == null) ||
             (targetProfileId == null && pauseMinutes != 0) ||
@@ -54,6 +61,8 @@ class TimedActionStore(context: Context) {
             UUID.randomUUID().toString(), rules.requiredAction,
             System.currentTimeMillis() + deadlineMinutes * 60_000L,
             targetProfileId, targetSessionId, pauseMinutes,
+            proof = rules.proof,
+            credentialCode = rules.credentialCode,
         )
         cancelAlarm()
         if (!persist(item)) return null
@@ -120,6 +129,8 @@ class TimedActionStore(context: Context) {
             put("profile", item.targetProfileId ?: "")
             put("session", item.targetSessionId ?: "")
             put("pause", item.pauseMinutes)
+            put("proof", item.proof.name)
+            put("credential_code", item.credentialCode ?: "")
             put("expired", item.expired)
         }.toString()).commit()
 

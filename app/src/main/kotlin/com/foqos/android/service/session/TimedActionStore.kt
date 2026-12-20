@@ -1,0 +1,108 @@
+package com.foqos.android.service.session
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.foqos.android.receiver.TimedActionReceiver
+import org.json.JSONObject
+import java.util.UUID
+
+/** One active user-declared task/deadline, shared across block screens. */
+data class TimedAction(
+    val id: String,
+    val title: String,
+    val deadlineMillis: Long,
+    val targetProfileId: String?,
+    val targetSessionId: String?,
+    val pauseMinutes: Int,
+    val expired: Boolean = false,
+)
+
+class TimedActionStore(context: Context) {
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("timed_action_challenge_v1", Context.MODE_PRIVATE)
+
+    fun read(): TimedAction? = runCatching {
+        val raw = prefs.getString("active", null) ?: return null
+        val json = JSONObject(raw)
+        TimedAction(
+            id = json.getString("id"),
+            title = json.getString("title"),
+            deadlineMillis = json.getLong("deadline"),
+            targetProfileId = json.optString("profile").takeIf { it.isNotBlank() },
+            targetSessionId = json.optString("session").takeIf { it.isNotBlank() },
+            pauseMinutes = json.optInt("pause", 0),
+            expired = json.optBoolean("expired", false),
+        )
+    }.getOrNull()
+
+    fun start(
+        title: String,
+        deadlineMinutes: Int,
+        targetProfileId: String?,
+        targetSessionId: String?,
+        pauseMinutes: Int,
+    ): TimedAction? {
+        if (title.isBlank() || deadlineMinutes !in 1..180 || pauseMinutes !in 0..180 ||
+            (targetProfileId == null) != (targetSessionId == null) ||
+            (targetProfileId == null && pauseMinutes != 0)) return null
+        val item = TimedAction(
+            UUID.randomUUID().toString(), title.trim().take(100),
+            System.currentTimeMillis() + deadlineMinutes * 60_000L,
+            targetProfileId, targetSessionId, pauseMinutes,
+        )
+        cancelAlarm()
+        if (!persist(item)) return null
+        val alarm = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pending = intent()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarm.canScheduleExactAlarms())
+            alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.deadlineMillis, pending)
+        else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.deadlineMillis, pending)
+        return item
+    }
+
+    fun markExpired(id: String): TimedAction? {
+        val existing = read() ?: return null
+        if (existing.id != id || existing.expired || System.currentTimeMillis() < existing.deadlineMillis)
+            return null
+        val updated = existing.copy(expired = true)
+        return if (persist(updated)) updated else null
+    }
+
+    /** Call only after a verified in-app completion; returns false once the deadline passes. */
+    fun completeIfCurrent(id: String): Boolean {
+        val existing = read() ?: return false
+        if (existing.id != id || existing.expired || System.currentTimeMillis() >= existing.deadlineMillis)
+            return false
+        clear()
+        return true
+    }
+
+    fun clear() {
+        cancelAlarm()
+        prefs.edit().remove("active").commit()
+    }
+
+    private fun persist(item: TimedAction): Boolean =
+        prefs.edit().putString("active", JSONObject().apply {
+            put("id", item.id)
+            put("title", item.title)
+            put("deadline", item.deadlineMillis)
+            put("profile", item.targetProfileId ?: "")
+            put("session", item.targetSessionId ?: "")
+            put("pause", item.pauseMinutes)
+            put("expired", item.expired)
+        }.toString()).commit()
+
+    private fun intent(): PendingIntent = PendingIntent.getBroadcast(
+        app, 11023, Intent(app, TimedActionReceiver::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun cancelAlarm() {
+        val alarm = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarm.cancel(intent())
+    }
+}

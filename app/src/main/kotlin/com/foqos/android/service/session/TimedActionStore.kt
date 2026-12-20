@@ -45,11 +45,14 @@ class TimedActionStore(context: Context) {
         targetSessionId: String?,
         pauseMinutes: Int,
     ): TimedAction? {
-        if (title.isBlank() || deadlineMinutes !in 1..180 || pauseMinutes !in 0..180 ||
+        val rules = TimedActionSettingsStore(app).read()
+        if (read() != null || deadlineMinutes !in 1..rules.maxDeadlineMinutes ||
+            pauseMinutes !in 0..rules.maxPauseMinutes ||
             (targetProfileId == null) != (targetSessionId == null) ||
-            (targetProfileId == null && pauseMinutes != 0)) return null
+            (targetProfileId == null && pauseMinutes != 0) ||
+            (targetProfileId != null && targetProfileId !in rules.eligibleProfileIds)) return null
         val item = TimedAction(
-            UUID.randomUUID().toString(), title.trim().take(100),
+            UUID.randomUUID().toString(), rules.requiredAction,
             System.currentTimeMillis() + deadlineMinutes * 60_000L,
             targetProfileId, targetSessionId, pauseMinutes,
         )
@@ -77,6 +80,15 @@ class TimedActionStore(context: Context) {
         true
     }.getOrDefault(false)
 
+    /** Called only when an expired alarm is acknowledged by its Stop button. */
+    fun silenceAndRepeat(id: String): Boolean {
+        val action = read() ?: return false
+        if (action.id != id || !action.expired) return false
+        val minutes = TimedActionSettingsStore(app).read().alarmRepeatMinutes
+        cancelAlarm()
+        return schedule(System.currentTimeMillis() + minutes * 60_000L)
+    }
+
     fun markExpired(id: String): TimedAction? {
         val existing = read() ?: return null
         if (existing.id != id || existing.expired || System.currentTimeMillis() < existing.deadlineMillis)
@@ -96,6 +108,7 @@ class TimedActionStore(context: Context) {
 
     fun clear() {
         cancelAlarm()
+        app.stopService(Intent(app, com.foqos.android.service.session.TimedActionAlarmService::class.java))
         prefs.edit().remove("active").commit()
     }
 

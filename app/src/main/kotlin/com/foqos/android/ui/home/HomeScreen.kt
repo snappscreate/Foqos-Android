@@ -70,6 +70,8 @@ import com.foqos.android.ui.activitylab.UnlockMethod
 import com.foqos.android.ui.activitylab.ProfileUnlockPolicyStore
 import com.foqos.android.data.model.PhysicalUnblockType
 import com.foqos.android.service.session.FullScreenModeStore
+import com.foqos.android.service.session.TimedActionStore
+import com.foqos.android.receiver.TimedActionReceiver
 import com.foqos.android.service.session.PeriodicAccessStore
 import com.foqos.android.service.session.PeriodicAccessSchedule
 import com.foqos.android.data.model.BlockedProfile
@@ -111,6 +113,7 @@ fun HomeScreen(
 
     val context = LocalContext.current
     val fullScreenStore = remember(context) { FullScreenModeStore(context) }
+    val timedActionStore = remember(context) { TimedActionStore(context) }
     val periodicStore = remember(context) { PeriodicAccessStore(context) }
     val unlockStore = remember(context) { ProfileUnlockPolicyStore(context) }
     var periodicNow by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -265,6 +268,38 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         Text("設定")
+                    }
+                }
+                val running = timedActionStore.read()
+                if (running != null) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("実行中：${running.title}",
+                                style = MaterialTheme.typography.titleSmall)
+                            val seconds = ((running.deadlineMillis - periodicNow) / 1000L)
+                                .coerceAtLeast(0L)
+                            Text(
+                                if (running.expired || seconds == 0L) "期限切れ・アラーム対象"
+                                else "残り ${seconds / 60}分${seconds % 60}秒",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            if (running.expired || seconds == 0L) {
+                                OutlinedButton(onClick = {
+                                    context.sendBroadcast(Intent(
+                                        context, TimedActionReceiver::class.java,
+                                    ).apply {
+                                        action = TimedActionReceiver.ACTION_SILENCE
+                                        putExtra(TimedActionReceiver.EXTRA_ACTION_ID, running.id)
+                                    })
+                                }) { Text("アラームを止める") }
+                            }
+                            TextButton(onClick = { timedActionStore.clear() }) {
+                                Text("アクションを中止")
+                            }
+                        }
                     }
                 }
             }

@@ -193,6 +193,11 @@ fun TimedActionSettingsScreen(
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (saved) Text("保存したよ", color = MaterialTheme.colorScheme.primary)
             Button(onClick = {
+                val requiredType = when (draft.proof) {
+                    TimedActionProof.NFC -> PhysicalUnblockType.NFC
+                    TimedActionProof.QR -> PhysicalUnblockType.QR_CODE
+                    TimedActionProof.MANUAL -> null
+                }
                 val invalid = draft.requiredAction.isBlank() ||
                     draft.defaultDeadlineMinutes > draft.maxDeadlineMinutes ||
                     draft.defaultPauseMinutes > draft.maxPauseMinutes ||
@@ -203,8 +208,9 @@ fun TimedActionSettingsScreen(
                             draft.credentialCode.isNullOrBlank() ||
                             availableCredentials.none { item ->
                                 item.id == draft.credentialId &&
-                                    item.type == if (draft.proof == TimedActionProof.NFC)
-                                        PhysicalUnblockType.NFC else PhysicalUnblockType.QR_CODE
+                                    item.type == requiredType &&
+                                    PhysicalUnblockItem.normalizeCodeValue(item.codeValue) ==
+                                        draft.credentialCode
                             }))
                 if (invalid) error = "初期値・上限またはNFC/QRの選択を確認してね。休止時間と繰り返し間隔の上限は180分。"
                 else {

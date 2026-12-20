@@ -46,12 +46,12 @@ class TimedActionSettingsStoreTest {
             maxPauseMinutes = 8,
         ))
         try {
-            assertThat(store.start("ignored", 2, "excluded", "session", 4)).isNull()
-            assertThat(store.start("ignored", 13, null, null, 0)).isNull()
-            val created = store.start("ignored", 2, null, null, 0)
+            assertThat(store.start(2, "excluded", "session", 4)).isNull()
+            assertThat(store.start(13, null, null, 0)).isNull()
+            val created = store.start(2, null, null, 0)
             assertThat(created).isNotNull()
             assertThat(created!!.title).isEqualTo("運動する")
-            assertThat(store.start("ignored", 2, null, null, 0)).isNull()
+            assertThat(store.start(2, null, null, 0)).isNull()
             assertThat(store.completeIfCurrent(created.id)).isTrue()
             assertThat(store.read()).isNull()
         } finally {

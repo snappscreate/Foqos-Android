@@ -55,13 +55,27 @@ class TimedActionStore(context: Context) {
         )
         cancelAlarm()
         if (!persist(item)) return null
+        return if (schedule(item.deadlineMillis)) item else {
+            clear()
+            null
+        }
+    }
+
+    /** AlarmManager reservations do not survive reboot or package replacement. */
+    fun restoreAlarm() {
+        val item = read() ?: return
+        if (!item.expired) schedule(item.deadlineMillis)
+    }
+
+    private fun schedule(deadlineMillis: Long): Boolean = runCatching {
         val alarm = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pending = intent()
+        val time = deadlineMillis.coerceAtLeast(System.currentTimeMillis() + 1000L)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarm.canScheduleExactAlarms())
-            alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.deadlineMillis, pending)
-        else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.deadlineMillis, pending)
-        return item
-    }
+            alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pending)
+        else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pending)
+        true
+    }.getOrDefault(false)
 
     fun markExpired(id: String): TimedAction? {
         val existing = read() ?: return null

@@ -86,6 +86,20 @@ class ProfileRepositoryTest {
     }
 
     @Test
+    fun `explicit editor save persists newly linked NFC pause credential`() = runTest {
+        val original = repository.create(sampleProfile().copy(physicalUnblockItems = emptyList()))
+        val tag = PhysicalUnblockItem(
+            name = "Selected reusable NFC", type = PhysicalUnblockType.NFC,
+            codeValue = "04:AB:CD",
+        )
+        val saved = repository.saveEditorDraftWithPhysicalItems(
+            original.copy(physicalUnblockItems = listOf(tag)),
+        )
+        assertThat(saved.physicalUnblockItems).containsExactly(tag)
+        assertThat(repository.getById(original.id)!!.physicalUnblockItems).containsExactly(tag)
+    }
+
+    @Test
     fun `rename preserves security settings and registered NFC QR credentials`() = runTest {
         val original = repository.create(sampleProfile("Before"))
         val renamed = repository.rename(original.id, "After")

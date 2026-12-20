@@ -790,7 +790,7 @@ class BlockOverlayActivity : ComponentActivity() {
                                 enabled = allowed,
                                 onClick = {
                                     val created = timedActionStore.start(
-                                        rules.requiredAction, duration ?: 0,
+                                        duration ?: 0,
                                         selectedTarget?.profileId, selectedTarget?.sessionId,
                                         if (selectedTarget != null) reward ?: 0 else 0,
                                     )

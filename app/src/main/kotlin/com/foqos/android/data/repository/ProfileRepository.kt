@@ -66,6 +66,19 @@ class ProfileRepository @Inject constructor(
         }
     }
 
+    /**
+     * Explicit profile-editor save: NFC/QR rows in this draft are intentional edits.
+     * Unlike [saveEditorDraft], it must persist the selected/linked credentials too.
+     * Both operations use the same mutex to avoid torn database writes.
+     */
+    suspend fun saveEditorDraftWithPhysicalItems(profile: BlockedProfile): BlockedProfile =
+        withContext(ioDispatcher) {
+            writeMutex.withLock {
+                dao.upsert(profile.toEntity())
+                profile
+            }
+        }
+
     /** Rename-only write, serialized with all editor and NFC/QR changes. */
     suspend fun rename(id: String, name: String): BlockedProfile? = withContext(ioDispatcher) {
         writeMutex.withLock {

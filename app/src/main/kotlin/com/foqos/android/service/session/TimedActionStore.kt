@@ -67,7 +67,8 @@ class TimedActionStore(context: Context) {
     /** AlarmManager reservations do not survive reboot or package replacement. */
     fun restoreAlarm() {
         val item = read() ?: return
-        if (!item.expired) schedule(item.deadlineMillis)
+        // If reboot happened while overdue, ring promptly rather than losing the alarm.
+        schedule(item.deadlineMillis)
     }
 
     private fun schedule(deadlineMillis: Long): Boolean = runCatching {

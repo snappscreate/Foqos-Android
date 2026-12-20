@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.mutableIntStateOf
 import com.foqos.android.service.session.FullScreenModeStore
 import com.foqos.android.service.session.TimedActionStore
+import com.foqos.android.service.session.TimedActionSettingsStore
+import com.foqos.android.receiver.TimedActionReceiver
 import com.foqos.android.service.session.DefaultBrowserResolver
 import com.foqos.android.service.session.FocusBlockedOverlayTracker
 import android.content.Intent
@@ -154,6 +156,9 @@ class BlockOverlayActivity : ComponentActivity() {
                 val fullScreenStore = remember { FullScreenModeStore(this@BlockOverlayActivity) }
                 val scope = rememberCoroutineScope()
                 val timedActionStore = remember { TimedActionStore(this@BlockOverlayActivity) }
+                val timedActionSettingsStore = remember {
+                    TimedActionSettingsStore(this@BlockOverlayActivity)
+                }
                 val activityUnlockStore = remember { ActivityUnlockStore(this@BlockOverlayActivity) }
                 val challengeSetStore = remember { com.foqos.android.ui.activitylab.ActivityChallengeSetStore(this@BlockOverlayActivity) }
                 var showActivityChoices by remember { mutableStateOf(false) }
@@ -204,7 +209,6 @@ class BlockOverlayActivity : ComponentActivity() {
                 var showFeaturedPicker by remember { mutableStateOf(false) }
                 var showPauseReservation by remember { mutableStateOf(false) }
                 var showTimedActionDialog by remember { mutableStateOf(false) }
-                var timedActionName by remember { mutableStateOf("") }
                 var timedActionMinutes by remember { mutableStateOf("10") }
                 var timedActionRewardMinutes by remember { mutableStateOf("5") }
                 var timedActionRewardProfileId by remember { mutableStateOf<String?>(null) }
@@ -491,8 +495,12 @@ class BlockOverlayActivity : ComponentActivity() {
                     softUnblockInfo = softUnblockInfo,
                     onTimedAction = if (fullScreen) ({
                         timedActionError = null
-                        if (timedAction == null && timedActionRewardProfileId == null) {
-                            timedActionRewardProfileId = state?.profileId
+                        val config = timedActionSettingsStore.read()
+                        if (timedAction == null) {
+                            timedActionMinutes = config.defaultDeadlineMinutes.toString()
+                            timedActionRewardMinutes = config.defaultPauseMinutes.toString()
+                            if (timedActionRewardProfileId !in config.eligibleProfileIds)
+                                timedActionRewardProfileId = null
                         }
                         showTimedActionDialog = true
                     }) else null,
@@ -644,16 +652,18 @@ class BlockOverlayActivity : ComponentActivity() {
 
                 if (showTimedActionDialog && fullScreen) {
                     val active = timedAction
+                    val rules = timedActionSettingsStore.read()
                     val duration = timedActionMinutes.toIntOrNull()
                     val reward = timedActionRewardMinutes.toIntOrNull()
                     val selectedTarget = candidates.firstOrNull {
                         it.profileId == timedActionRewardProfileId &&
+                            it.profileId in rules.eligibleProfileIds &&
                             !it.pauseActive && !it.breakActive && !it.locationSuspended
                     }
-                    val allowed = timedActionName.isNotBlank() &&
-                        duration != null && duration in 1..180 &&
+                    val allowed = duration != null && duration in 1..rules.maxDeadlineMinutes &&
                         (timedActionRewardProfileId == null ||
-                            (selectedTarget != null && reward != null && reward in 1..180))
+                            (selectedTarget != null && reward != null &&
+                                reward in 1..rules.maxPauseMinutes))
                     AlertDialog(
                         onDismissRequest = { showTimedActionDialog = false },
                         title = { Text("期限付きアクション") },
@@ -680,20 +690,36 @@ class BlockOverlayActivity : ComponentActivity() {
                                         Text("期限内に完了すると、対象プロファイルを${active.pauseMinutes}分一時休止",
                                             style = MaterialTheme.typography.bodyMedium)
                                     }
-                                    if (!active.expired && remaining > 0L) {
-                                        Button(
-                                            modifier = Modifier.fillMaxWidth(),
+                                    Button(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            scope.launch {
+                                                if (sessionManager.completeTimedAction(active.id)) {
+                                                    timedActionVersion++
+                                                    showTimedActionDialog = false
+                                                    nfcScanMessage = if (active.expired || remaining == 0L)
+                                                        "作業完了。期限後なので一時休止は付与されないよ"
+                                                    else "アクション完了！"
+                                                } else timedActionError =
+                                                    "完了できなかったよ。対象プロファイルの稼働や待機時間を確認してね"
+                                            }
+                                        },
+                                    ) { Text(if (active.expired || remaining == 0L)
+                                            "完了した（休止なし）" else "完了した") }
+                                    if (active.expired || remaining == 0L) {
+                                        OutlinedButton(
                                             onClick = {
-                                                scope.launch {
-                                                    if (sessionManager.completeTimedAction(active.id)) {
-                                                        timedActionVersion++
-                                                        showTimedActionDialog = false
-                                                        nfcScanMessage = "アクション完了！"
-                                                    } else timedActionError =
-                                                        "完了できなかったよ。期限、待機時間、対象プロファイルの稼働を確認してね"
-                                                }
+                                                sendBroadcast(Intent(
+                                                    this@BlockOverlayActivity,
+                                                    TimedActionReceiver::class.java,
+                                                ).apply {
+                                                    action = TimedActionReceiver.ACTION_SILENCE
+                                                    putExtra(TimedActionReceiver.EXTRA_ACTION_ID, active.id)
+                                                })
+                                                timedActionVersion++
                                             },
-                                        ) { Text("完了した") }
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) { Text("アラームを止める（後で再通知）") }
                                     }
                                     OutlinedButton(onClick = {
                                         timedActionStore.clear()
@@ -703,19 +729,16 @@ class BlockOverlayActivity : ComponentActivity() {
                                         Text(if (active.expired || remaining == 0L) "期限切れを閉じる" else "中止する")
                                     }
                                 } else {
-                                    OutlinedTextField(
-                                        value = timedActionName,
-                                        onValueChange = { timedActionName = it.take(100) },
-                                        label = { Text("やること（例：机を片付ける）") },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        singleLine = true,
+                                    Text(
+                                        "必要なアクション：${rules.requiredAction}",
+                                        style = MaterialTheme.typography.titleMedium,
                                     )
                                     OutlinedTextField(
                                         value = timedActionMinutes,
                                         onValueChange = {
                                             if (it.length <= 3 && it.all(Char::isDigit)) timedActionMinutes = it
                                         },
-                                        label = { Text("制限時間（分）：1〜180") },
+                                        label = { Text("制限時間（分）：最大${rules.maxDeadlineMinutes}") },
                                         modifier = Modifier.fillMaxWidth(),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         singleLine = true,
@@ -730,7 +753,8 @@ class BlockOverlayActivity : ComponentActivity() {
                                         Text("一時休止しない")
                                     }
                                     candidates.filter {
-                                        !it.pauseActive && !it.breakActive && !it.locationSuspended
+                                        it.profileId in rules.eligibleProfileIds &&
+                                            !it.pauseActive && !it.breakActive && !it.locationSuspended
                                     }.distinctBy { it.profileId }.forEach { candidate ->
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             RadioButton(
@@ -747,7 +771,7 @@ class BlockOverlayActivity : ComponentActivity() {
                                                 if (it.length <= 3 && it.all(Char::isDigit))
                                                     timedActionRewardMinutes = it
                                             },
-                                            label = { Text("成功時の一時休止（分）：1〜180") },
+                                            label = { Text("成功時の一時休止（分）：最大${rules.maxPauseMinutes}") },
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             singleLine = true,
                                             modifier = Modifier.fillMaxWidth(),
@@ -766,7 +790,7 @@ class BlockOverlayActivity : ComponentActivity() {
                                 enabled = allowed,
                                 onClick = {
                                     val created = timedActionStore.start(
-                                        timedActionName, duration ?: 0,
+                                        rules.requiredAction, duration ?: 0,
                                         selectedTarget?.profileId, selectedTarget?.sessionId,
                                         if (selectedTarget != null) reward ?: 0 else 0,
                                     )

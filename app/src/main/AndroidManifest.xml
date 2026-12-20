@@ -131,6 +131,15 @@
             android:name=".receiver.TimedActionReceiver"
             android:exported="false" />
 
+        <service
+            android:name=".service.session.TimedActionAlarmService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="user_requested_timed_action_alarm" />
+        </service>
+
         <receiver
             android:name=".receiver.NotificationActionReceiver"
             android:exported="false" />

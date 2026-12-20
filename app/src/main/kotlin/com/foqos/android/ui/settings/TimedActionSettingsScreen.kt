@@ -31,7 +31,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import com.foqos.android.data.model.BlockedProfile
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.foqos.android.ui.home.HomeViewModel
 import com.foqos.android.service.session.TimedActionSettings
 import com.foqos.android.service.session.TimedActionSettingsStore
 
@@ -39,9 +41,11 @@ import com.foqos.android.service.session.TimedActionSettingsStore
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimedActionSettingsScreen(
-    profiles: List<BlockedProfile>,
     onBack: () -> Unit,
+    viewModel: HomeViewModel = hiltViewModel(),
 ) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val profiles = state.profiles
     val context = LocalContext.current
     val store = remember(context) { TimedActionSettingsStore(context) }
     var draft by remember { mutableStateOf(store.read()) }

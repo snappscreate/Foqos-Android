@@ -1,0 +1,146 @@
+package com.foqos.android.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.dp
+import com.foqos.android.data.model.BlockedProfile
+import com.foqos.android.service.session.TimedActionSettings
+import com.foqos.android.service.session.TimedActionSettingsStore
+
+/** Configuration is global: the shield can start only one action timer at a time. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimedActionSettingsScreen(
+    profiles: List<BlockedProfile>,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val store = remember(context) { TimedActionSettingsStore(context) }
+    var draft by remember { mutableStateOf(store.read()) }
+    var saved by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    @Composable
+    fun NumericSetting(title: String, value: Int, onUpdate: (Int) -> Unit) {
+        OutlinedTextField(
+            value = value.toString(),
+            onValueChange = { text ->
+                text.toIntOrNull()?.takeIf { it in 1..1440 }?.let {
+                    onUpdate(it)
+                    saved = false
+                }
+            },
+            label = { Text(title) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("期限付きアクションの設定") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "戻る")
+                    }
+                },
+            )
+        },
+    ) { inset ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(inset)
+                .verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("一時休止するために必要なアクション", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = draft.requiredAction,
+                onValueChange = { draft = draft.copy(requiredAction = it.take(150)); saved = false },
+                label = { Text("完了する作業・動作") },
+                supportingText = { Text("現在は「完了した」ボタンによる自己申告。AI判定は行わない。") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("休止先として選べるプロファイル", style = MaterialTheme.typography.titleMedium)
+            if (profiles.isEmpty()) Text("プロファイルを作成するとここに表示されるよ")
+            profiles.forEach { profile ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = profile.id in draft.eligibleProfileIds,
+                        onCheckedChange = { enabled ->
+                            draft = draft.copy(eligibleProfileIds =
+                                if (enabled) draft.eligibleProfileIds + profile.id
+                                else draft.eligibleProfileIds - profile.id)
+                            saved = false
+                        },
+                    )
+                    Text(profile.name)
+                }
+            }
+            Text("制限時間", style = MaterialTheme.typography.titleMedium)
+            NumericSetting("デフォルトの制限時間（分）", draft.defaultDeadlineMinutes) {
+                draft = draft.copy(defaultDeadlineMinutes = it)
+            }
+            NumericSetting("選べる制限時間の最大値（分）", draft.maxDeadlineMinutes) {
+                draft = draft.copy(maxDeadlineMinutes = it)
+            }
+            Text("一時休止時間", style = MaterialTheme.typography.titleMedium)
+            NumericSetting("デフォルトの一時休止時間（分）", draft.defaultPauseMinutes) {
+                draft = draft.copy(defaultPauseMinutes = it)
+            }
+            NumericSetting("選べる一時休止時間の最大値（分）", draft.maxPauseMinutes) {
+                draft = draft.copy(maxPauseMinutes = it)
+            }
+            Text("アラーム", style = MaterialTheme.typography.titleMedium)
+            NumericSetting("停止ボタンを押した後、再び鳴るまでの間隔（分）", draft.alarmRepeatMinutes) {
+                draft = draft.copy(alarmRepeatMinutes = it)
+            }
+            Text("期限超過後は、アラームを停止してもアクション完了または中止まで再通知する。",
+                style = MaterialTheme.typography.bodySmall)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (saved) Text("保存したよ", color = MaterialTheme.colorScheme.primary)
+            Button(onClick = {
+                val invalid = draft.requiredAction.isBlank() ||
+                    draft.defaultDeadlineMinutes > draft.maxDeadlineMinutes ||
+                    draft.defaultPauseMinutes > draft.maxPauseMinutes ||
+                    draft.maxPauseMinutes > 180 ||
+                    draft.alarmRepeatMinutes !in 1..180
+                if (invalid) error = "初期値は最大値以下にしてね。休止時間と繰り返し間隔の上限は180分。"
+                else {
+                    val ok = store.save(draft)
+                    saved = ok
+                    error = if (ok) null else "保存できなかったよ"
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("設定を保存") }
+        }
+    }
+}

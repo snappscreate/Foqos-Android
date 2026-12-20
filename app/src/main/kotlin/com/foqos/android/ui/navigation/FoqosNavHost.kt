@@ -31,6 +31,7 @@ import com.foqos.android.ui.profile.ProfileEditViewModel
 import com.foqos.android.ui.session.ActiveSessionScreen
 import com.foqos.android.ui.settings.ExportScreen
 import com.foqos.android.ui.settings.SettingsScreen
+import com.foqos.android.ui.settings.TimedActionSettingsScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -88,6 +89,7 @@ fun FoqosNavHost(
                 onEditProfile = { profileId -> navController.navigate(Routes.profileEdit(profileId)) },
                 onOpenInsights = { profileId -> navController.navigate(Routes.insights(profileId)) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                onOpenTimedActionSettings = { navController.navigate(Routes.TIMED_ACTION_SETTINGS) },
                 onOpenActiveSession = { navController.navigate(Routes.ACTIVE_SESSION) },
             )
         }
@@ -138,6 +140,10 @@ fun FoqosNavHost(
                 onOpenExport = { navController.navigate(Routes.EXPORT) },
                 onOpenActivityLab = { navController.navigate(Routes.ACTIVITY_LAB) },
             )
+        }
+
+        composable(Routes.TIMED_ACTION_SETTINGS) {
+            TimedActionSettingsScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.ACTIVITY_LAB) {

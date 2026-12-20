@@ -91,6 +91,7 @@ fun HomeScreen(
     onEditProfile: (String) -> Unit,
     onOpenInsights: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenTimedActionSettings: () -> Unit = {},
     onOpenActiveSession: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -245,6 +246,25 @@ fun HomeScreen(
                             else "${bookmarks.size}件登録済み。許可したサイトのみ全画面ブロックに表示される。",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                }
+            }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onOpenTimedActionSettings,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("期限付きアクション", style = MaterialTheme.typography.titleMedium)
+                            Text("必要な動作・制限時間・休止対象・アラームの設定",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("設定")
                     }
                 }
             }

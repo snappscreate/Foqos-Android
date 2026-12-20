@@ -118,9 +118,13 @@ class ProfileUnlockPolicyStore(context: Context) {
                 UnlockMethod.NFC, UnlockMethod.QR -> {
                     val type = if (method == UnlockMethod.NFC) PhysicalUnblockType.NFC
                         else PhysicalUnblockType.QR_CODE
-                    id != null && profile.physicalUnblockItems.any {
-                        it.id == id && it.type == type && it.codeValue.isNotBlank()
+                    val candidates = profile.physicalUnblockItems.filter {
+                        it.type == type && it.codeValue.isNotBlank()
                     }
+                    if (id != null) candidates.any { it.id == id }
+                    else candidates.size == 1
+                    // Existing profiles with exactly one registered tag can reuse it
+                    // when a newly enabled pause method has no explicit credential ID.
                 }
                 UnlockMethod.ACTIVITY -> ActivityUnlockStore(context).let { activity ->
                     val registered = activity.conditions(profile.id).map { it.id }.toSet()

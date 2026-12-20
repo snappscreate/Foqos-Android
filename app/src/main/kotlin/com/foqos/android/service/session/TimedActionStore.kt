@@ -58,7 +58,12 @@ class TimedActionStore(context: Context) {
             (targetProfileId == null && pauseMinutes != 0) ||
             (targetProfileId != null && targetProfileId !in rules.eligibleProfileIds)) return null
         val item = TimedAction(
-            UUID.randomUUID().toString(), rules.requiredAction,
+            UUID.randomUUID().toString(),
+            when (rules.proof) {
+                TimedActionProof.MANUAL -> rules.requiredAction
+                TimedActionProof.NFC -> "NFCタグをかざす"
+                TimedActionProof.QR -> "QRコードを読み取る"
+            },
             System.currentTimeMillis() + deadlineMinutes * 60_000L,
             targetProfileId, targetSessionId, pauseMinutes,
             proof = rules.proof,

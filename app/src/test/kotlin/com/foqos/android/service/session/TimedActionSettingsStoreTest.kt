@@ -35,6 +35,32 @@ class TimedActionSettingsStoreTest {
         assertThat(restored.alarmRepeatMinutes).isEqualTo(7)
     }
 
+    @Test fun nfcAndQrRulesPersistAndFreezeCodeOnStart() {
+        val settings = TimedActionSettingsStore(context)
+        val timer = TimedActionStore(context)
+        timer.clear()
+        try {
+            for (method in listOf(TimedActionProof.NFC, TimedActionProof.QR)) {
+                assertThat(settings.save(TimedActionSettings(
+                    proof = method, credentialId = "credential-1",
+                    credentialCode = "https://example.com/proof",
+                    maxDeadlineMinutes = 10,
+                ))).isTrue()
+                val restored = settings.read()
+                assertThat(restored.proof).isEqualTo(method)
+                assertThat(restored.credentialId).isEqualTo("credential-1")
+                val active = timer.start(2, null, null, 0)
+                assertThat(active).isNotNull()
+                assertThat(active!!.proof).isEqualTo(method)
+                assertThat(active.credentialCode).isEqualTo("https://example.com/proof")
+                assertThat(timer.read()!!.proof).isEqualTo(method)
+                timer.clear()
+            }
+            assertThat(settings.save(TimedActionSettings(proof = TimedActionProof.NFC)))
+                .isFalse()
+        } finally { timer.clear() }
+    }
+
     @Test fun onlyOneRunningActionAndEligibleReward() {
         val store = TimedActionStore(context)
         store.clear()

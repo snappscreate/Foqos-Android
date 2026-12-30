@@ -127,40 +127,107 @@ fun ActivityChallengeSetEditor(
                         }
                         val target = group.targets[conditionId] ?:
                             ActivityTarget.inferred(catalog.firstOrNull { it.id == conditionId })
-                        val maxAmount = if (target.kind == ActivityTargetKind.COUNT) 300 else 180
-                        var amountText by remember(group.id, conditionId) {
-                            mutableStateOf(target.amount.toString())
+                        val timeGoal = target.kind != ActivityTargetKind.COUNT
+                        val totalSeconds = target.durationSeconds() ?: 0L
+                        var amountText by remember(group.id, conditionId, timeGoal) {
+                            mutableStateOf(if (timeGoal) (totalSeconds / 60).toString() else target.amount.toString())
+                        }
+                        var secondsText by remember(group.id, conditionId, timeGoal) {
+                            mutableStateOf((totalSeconds % 60).toString())
                         }
                         var amountFocused by remember(group.id, conditionId) { mutableStateOf(false) }
-                        LaunchedEffect(target.amount, amountFocused) {
-                            if (!amountFocused) amountText = target.amount.toString()
+                        var secondsFocused by remember(group.id, conditionId) { mutableStateOf(false) }
+                        LaunchedEffect(target, amountFocused, secondsFocused) {
+                            if (!amountFocused && !secondsFocused) {
+                                amountText = if (timeGoal) ((target.durationSeconds() ?: 0L) / 60).toString()
+                                    else target.amount.toString()
+                                secondsText = ((target.durationSeconds() ?: 0L) % 60).toString()
+                            }
+                        }
+                        fun applyGoal(minutesInput: String, secondsInput: String) {
+                            val minutes = minutesInput.toIntOrNull() ?: 0
+                            val seconds = secondsInput.toIntOrNull() ?: 0
+                            val total = minutes.toLong() * 60L + seconds
+                            if (total in 1L..43_200L && seconds in 0..59) {
+                                persist(sets.map { entry ->
+                                    if (entry.id != group.id) entry else entry.copy(
+                                        targets = entry.targets + (conditionId to
+                                            ActivityTarget(ActivityTargetKind.SECONDS, total.toInt())))
+                                })
+                            }
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                         ) {
-                            listOf(ActivityTargetKind.COUNT to "回数", ActivityTargetKind.MINUTES to "時間")
+                            listOf(ActivityTargetKind.COUNT to "回数", ActivityTargetKind.SECONDS to "時間")
                                 .forEach { (kind, caption) ->
                                     FilterChip(
-                                        selected = target.kind == kind,
+                                        selected = if (kind == ActivityTargetKind.COUNT) !timeGoal else timeGoal,
                                         enabled = !editingLocked,
                                         onClick = {
+                                            val changed = when {
+                                                kind == ActivityTargetKind.COUNT -> ActivityTarget(kind, 30)
+                                                timeGoal -> ActivityTarget(ActivityTargetKind.SECONDS, totalSeconds.toInt())
+                                                else -> ActivityTarget(ActivityTargetKind.SECONDS, 60)
+                                            }
                                             persist(sets.map { entry ->
                                                 if (entry.id != group.id) entry else entry.copy(
-                                                    targets = entry.targets + (conditionId to target.copy(kind = kind)))
+                                                    targets = entry.targets + (conditionId to changed))
                                             })
                                         },
                                         label = { Text(caption) },
                                     )
                                 }
-                            Spacer(Modifier.weight(1f))
+                        }
+                        if (timeGoal) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = amountText,
+                                    onValueChange = { raw ->
+                                        if (raw.length <= 3 && raw.all(Char::isDigit)) {
+                                            amountText = raw
+                                            applyGoal(raw, secondsText)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).onFocusChanged {
+                                        amountFocused = it.isFocused
+                                    },
+                                    enabled = !editingLocked,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    suffix = { Text("分") },
+                                )
+                                OutlinedTextField(
+                                    value = secondsText,
+                                    onValueChange = { raw ->
+                                        if (raw.length <= 2 && raw.all(Char::isDigit)) {
+                                            secondsText = raw
+                                            applyGoal(amountText, raw)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).onFocusChanged {
+                                        secondsFocused = it.isFocused
+                                    },
+                                    enabled = !editingLocked,
+                                    singleLine = true,
+                                    isError = (secondsText.toIntOrNull() ?: 0) !in 0..59,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    suffix = { Text("秒") },
+                                )
+                            }
+                        } else {
                             OutlinedTextField(
                                 value = amountText,
-                                onValueChange = { input ->
-                                    if (input.length <= 3 && input.all(Char::isDigit)) {
-                                        amountText = input
-                                        input.toIntOrNull()?.takeIf { it in 1..maxAmount }?.let { amount ->
+                                onValueChange = { raw ->
+                                    if (raw.length <= 3 && raw.all(Char::isDigit)) {
+                                        amountText = raw
+                                        raw.toIntOrNull()?.takeIf { it in 1..300 }?.let { amount ->
                                             persist(sets.map { entry ->
                                                 if (entry.id != group.id) entry else entry.copy(
                                                     targets = entry.targets + (conditionId to target.copy(amount = amount)))
@@ -168,17 +235,13 @@ fun ActivityChallengeSetEditor(
                                         }
                                     }
                                 },
-                                modifier = Modifier.width(100.dp).onFocusChanged { state ->
-                                    val wasFocused = amountFocused
-                                    amountFocused = state.isFocused
-                                    if (wasFocused && !state.isFocused) {
-                                        amountText = target.amount.toString()
-                                    }
+                                modifier = Modifier.fillMaxWidth().onFocusChanged {
+                                    amountFocused = it.isFocused
                                 },
                                 enabled = !editingLocked,
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                suffix = { Text(if (target.kind == ActivityTargetKind.COUNT) "回" else "分") },
+                                suffix = { Text("回") },
                             )
                         }
                     }
@@ -200,6 +263,7 @@ fun ActivityChallengeSetEditor(
                             })
                         },
                         range = 1..180, enabled = !editingLocked,
+                        maxInputValue = 100_000,
                     )
                     }
                 }

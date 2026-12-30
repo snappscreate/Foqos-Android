@@ -41,6 +41,7 @@ import android.util.Log
 import com.foqos.android.service.nfc.NfcTagContentParser
 import android.widget.ImageView
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll

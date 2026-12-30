@@ -41,6 +41,21 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- Discover the device's camera entry point on Android 11+ without
+         hardcoding Pixel, Samsung or other manufacturer package names. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_CAMERA" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".FoqosApplication"
         android:allowBackup="true"

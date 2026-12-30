@@ -49,8 +49,9 @@ class AccessibilityBlockPolicy @Inject constructor() {
         nowMillis: Long = System.currentTimeMillis(),
         neverBlockPackages: Set<String> = DEFAULT_NEVER_BLOCK,
         protectedSettingsScreen: Boolean = false,
+        defaultCameraPackage: String? = null,
     ): BlockDecision = combineProfileDecisions(states.map { state ->
-        decideForApp(packageName, state, nowMillis, neverBlockPackages, protectedSettingsScreen)
+        decideForApp(packageName, state, nowMillis, neverBlockPackages, protectedSettingsScreen, defaultCameraPackage)
     })
 
     /**
@@ -65,6 +66,7 @@ class AccessibilityBlockPolicy @Inject constructor() {
         states: Collection<BlockingState>,
         nowMillis: Long = System.currentTimeMillis(),
         neverBlockPackages: Set<String> = DEFAULT_NEVER_BLOCK,
+        defaultCameraPackage: String? = null,
     ): BlockDecision {
         val appRestrictedStates = states.filterNot { state ->
             state.fullScreenMode &&
@@ -75,6 +77,7 @@ class AccessibilityBlockPolicy @Inject constructor() {
         }
         return decideForAppAcrossProfiles(
             packageName, appRestrictedStates, nowMillis, neverBlockPackages,
+            defaultCameraPackage = defaultCameraPackage,
         )
     }
 
@@ -84,8 +87,9 @@ class AccessibilityBlockPolicy @Inject constructor() {
         states: Collection<BlockingState>,
         nowMillis: Long = System.currentTimeMillis(),
         neverBlockPackages: Set<String> = DEFAULT_NEVER_BLOCK,
+        defaultCameraPackage: String? = null,
     ): BlockDecision = combineProfileDecisions(states.map { state ->
-        decideForUrl(packageName, url, state, nowMillis, neverBlockPackages)
+        decideForUrl(packageName, url, state, nowMillis, neverBlockPackages, defaultCameraPackage)
     })
 
     private fun combineProfileDecisions(decisions: List<BlockDecision>): BlockDecision =
@@ -101,8 +105,13 @@ class AccessibilityBlockPolicy @Inject constructor() {
         nowMillis: Long = System.currentTimeMillis(),
         neverBlockPackages: Set<String> = DEFAULT_NEVER_BLOCK,
         protectedSettingsScreen: Boolean = false,
+        defaultCameraPackage: String? = null,
     ): BlockDecision {
         if (state == null || state.locationSuspended) return BlockDecision.Allow
+        // The user's resolved camera is always available, including strict full-screen mode.
+        // A launcher, browser or arbitrary third-party app is never exempted by name alone.
+        if (defaultCameraPackage != null && packageName == defaultCameraPackage)
+            return BlockDecision.Allow
         if (state.fullScreenMode) {
             // Preserve emergency calls, System UI and the user's ability to open Settings.
             // Do not exempt launchers: their foreground windows should show the shield.
@@ -173,6 +182,7 @@ class AccessibilityBlockPolicy @Inject constructor() {
         state: BlockingState?,
         nowMillis: Long = System.currentTimeMillis(),
         neverBlockPackages: Set<String> = DEFAULT_NEVER_BLOCK,
+        defaultCameraPackage: String? = null,
     ): BlockDecision {
         if (state?.fullScreenMode == true && (state.pauseActive || state.breakActive))
             return BlockDecision.Allow
@@ -181,7 +191,8 @@ class AccessibilityBlockPolicy @Inject constructor() {
                 PeriodicAccessStore.Config(state.periodicWaitMinutes, state.periodicAccessMinutes),
                 state.periodicAnchorEpochMillis, state.periodicActivatedAtEpochMillis, nowMillis,
             )) return BlockDecision.Allow
-        val appDecision = decideForApp(packageName, state, nowMillis, neverBlockPackages)
+        val appDecision = decideForApp(packageName, state, nowMillis, neverBlockPackages,
+            defaultCameraPackage = defaultCameraPackage)
         val restrictedBrowser = state?.fullScreenMode == true &&
             packageName == state.fullScreenBrowserPackage &&
             state.fullScreenAllowedUrls.isNotEmpty() &&

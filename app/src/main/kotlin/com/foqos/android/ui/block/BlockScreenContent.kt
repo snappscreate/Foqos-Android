@@ -95,6 +95,7 @@ fun BlockScreenContent(
     onOpenAndroidSettings: (() -> Unit)? = null,
     onOpenTemporarily: () -> Unit,
     onActivityChallenge: (() -> Unit)? = null,
+    onScanPauseQr: (() -> Unit)? = null,
     selectedActivityLabel: String? = null,
     onChooseSubActivity: (() -> Unit)? = null,
     configuredStopAvailable: Boolean = false,
@@ -236,6 +237,22 @@ fun BlockScreenContent(
                     val minutes = periodicPauseRemainingSeconds / 60
                     val seconds = periodicPauseRemainingSeconds % 60
                     Text("周期休憩（%d:%02d）".format(minutes, seconds))
+                }
+            }
+
+            if (onScanPauseQr != null) {
+                OutlinedButton(
+                    onClick = onScanPauseQr,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.QrCodeScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("QRコードで一時休止")
                 }
             }
 

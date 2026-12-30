@@ -218,6 +218,9 @@ class BlockOverlayActivity : ComponentActivity() {
                 var showPauseReservation by remember { mutableStateOf(false) }
                 var showTimedActionDialog by remember { mutableStateOf(false) }
                 var showTimedActionQrScanner by remember { mutableStateOf(false) }
+                var showPauseQrScanner by remember { mutableStateOf(false) }
+                var pauseQrReading by remember { mutableStateOf(false) }
+                var pauseQrError by remember { mutableStateOf<String?>(null) }
                 var timedActionQrReading by remember { mutableStateOf(false) }
                 var timedActionMinutes by remember { mutableStateOf("10") }
                 var timedActionRewardMinutes by remember { mutableStateOf("5") }
@@ -602,6 +605,16 @@ class BlockOverlayActivity : ComponentActivity() {
                             }
                         }
                     }) else null,
+                    onScanPauseQr = if (state != null && !state.pauseActive &&
+                        !state.breakActive && !state.locationSuspended &&
+                        retryRemainingMillis == 0L &&
+                        com.foqos.android.ui.activitylab.UnlockMethod.QR in
+                            pausePolicies.enabledPauseMethods() &&
+                        !explicitActivitySelection && challengeProgress == null) ({
+                        pauseQrError = null
+                        pauseQrReading = false
+                        showPauseQrScanner = true
+                    }) else null,
                     onActivityChallenge = if (activityConditions.isNotEmpty() &&
                         (configuredChallengeSets.isNotEmpty() || legacyActivityAllowed) &&
                         retryRemainingMillis == 0L &&
@@ -871,6 +884,66 @@ class BlockOverlayActivity : ComponentActivity() {
                             }
                         },
                     )
+                }
+
+                if (showPauseQrScanner && state != null) {
+                    val requestedProfileId = state.profileId
+                    val requestedSessionId = state.sessionId
+                    Dialog(
+                        onDismissRequest = {
+                            showPauseQrScanner = false
+                            pauseQrReading = false
+                        },
+                        properties = DialogProperties(usePlatformDefaultWidth = false),
+                    ) {
+                        Surface(modifier = Modifier.fillMaxSize()) {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                QrScannerScreen(
+                                    modifier = Modifier.weight(1f),
+                                    title = "QRコードで一時休止",
+                                    subtitle = "一時休止条件に登録したQRコードを読み取ってね",
+                                    onCode = { code ->
+                                        if (!pauseQrReading) {
+                                            pauseQrReading = true
+                                            scope.launch {
+                                                val sameSession = sessionManager.activeSessions.value.any {
+                                                    it.profileId == requestedProfileId &&
+                                                        it.id == requestedSessionId
+                                                }
+                                                val approved = sameSession &&
+                                                    sessionManager.authorizeConfiguredCode(
+                                                        requestedProfileId, code,
+                                                        PhysicalUnblockType.QR_CODE, forPause = true,
+                                                    )
+                                                pauseQrReading = false
+                                                if (approved) {
+                                                    showPauseQrScanner = false
+                                                    pauseQrError = null
+                                                    nfcScanMessage = "QR認証で一時休止したよ"
+                                                } else {
+                                                    pauseQrError =
+                                                        "登録したQRコードと一致しないか、現在は一時休止できないよ"
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                                pauseQrError?.let {
+                                    Text(
+                                        it, color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        showPauseQrScanner = false
+                                        pauseQrReading = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("戻る") }
+                            }
+                        }
+                    }
                 }
 
                 if (showTimedActionQrScanner && fullScreen) {

@@ -137,6 +137,7 @@ fun ActivityUnlockSettingsSection(
                         rewardRefresh++
                     },
                     range = 1..180, enabled = !editingLocked,
+                    maxInputValue = 100_000,
                 )
             }
             HorizontalDivider()

@@ -163,18 +163,18 @@ class ActivityUnlockStore(context: Context) {
 
     /** Per-profile reward settings. Never stored in the reusable activity definition. */
     fun conditionPauseMinutes(profileId: String, conditionId: String, defaultMinutes: Int): Int =
-        prefs.getInt("reward_${profileId}_$conditionId", defaultMinutes).coerceIn(1, 180)
+        prefs.getInt("reward_${profileId}_$conditionId", defaultMinutes).coerceIn(1, 100_000)
 
     fun setConditionPauseMinutes(profileId: String, conditionId: String, minutes: Int) {
         require(conditions(profileId).any { it.id == conditionId })
         check(prefs.edit().putInt("reward_${profileId}_$conditionId",
-            minutes.coerceIn(1, 180)).commit())
+            minutes.coerceIn(1, 100_000)).commit())
     }
 
     fun savePauseMinutes(sessionId: String, minutes: Int) {
-        // One-time reservations may last up to 24 hours; normal challenge rewards
-        // are still limited to 180 minutes by their own configuration UI.
-        check(prefs.edit().putInt("pause_$sessionId", minutes.coerceIn(1, 1440)).commit())
+        // Activity challenge rewards can exceed the slider's 180-minute range.
+        // The full value is retained for the session's pause scheduler.
+        check(prefs.edit().putInt("pause_$sessionId", minutes.coerceIn(1, 100_000)).commit())
     }
 
     fun pauseMinutes(sessionId: String): Int? =

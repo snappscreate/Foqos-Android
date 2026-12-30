@@ -338,7 +338,7 @@ private fun ActivityUnlockCapture(
                     phase == CapturePhase.JUDGING || verdict != null)) {
                 val durationMs = minimumCaptureMillis!!.coerceAtLeast(1L)
                 val progress = (activityElapsedMs.toFloat() / durationMs).coerceIn(0f, 1f)
-                Text("活動時間：%02d:%02d / %d分".format(
+                Text("活動時間：%02d:%02d / %s".format(
                     activityElapsedMs / 60_000L, (activityElapsedMs / 1000L) % 60L, target?.description().orEmpty()))
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 if (unlimited && capturedWindows.isNotEmpty()) {

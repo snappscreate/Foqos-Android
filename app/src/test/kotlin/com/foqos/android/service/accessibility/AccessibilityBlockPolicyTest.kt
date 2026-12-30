@@ -38,6 +38,34 @@ class AccessibilityBlockPolicyTest {
         sessionStartEpochMillis = 0L,
     )
 
+    @Test fun `resolved camera stays available under full screen without granting other apps`() {
+        val focus = state().copy(fullScreenMode = true)
+        assertThat(policy.decideForApp(
+            "com.vendor.camera", focus, defaultCameraPackage = "com.vendor.camera",
+        )).isEqualTo(BlockDecision.Allow)
+        assertThat(policy.decideForApp(
+            "com.vendor.camera", focus,
+        )).isEqualTo(BlockDecision.BlockApp("com.vendor.camera"))
+        assertThat(policy.decideForApp(
+            "com.example.social", focus, defaultCameraPackage = "com.vendor.camera",
+        )).isEqualTo(BlockDecision.BlockApp("com.example.social"))
+    }
+
+    @Test fun `camera exception applies across multiple profiles and browser fallback`() {
+        val focus = state().copy(fullScreenMode = true)
+        val ordinary = state(blockedPackages = setOf("com.vendor.camera")).copy(
+            profileId = "second", sessionId = "second-session",
+        )
+        assertThat(policy.decideForAppAcrossProfiles(
+            "com.vendor.camera", listOf(focus, ordinary),
+            defaultCameraPackage = "com.vendor.camera",
+        )).isEqualTo(BlockDecision.Allow)
+        assertThat(policy.decideForAppWithBrowserUrlInspection(
+            "com.vendor.camera", listOf(focus, ordinary),
+            defaultCameraPackage = "com.vendor.camera",
+        )).isEqualTo(BlockDecision.Allow)
+    }
+
     @Test fun `multiple profiles enforce explicit block over another profile allowlist`() {
         val allowlist = state().copy(
             profileId = "allow", sessionId = "s-allow",

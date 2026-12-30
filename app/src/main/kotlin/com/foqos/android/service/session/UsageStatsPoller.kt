@@ -12,6 +12,7 @@ import android.os.PowerManager
 import android.util.Log
 import android.provider.Settings
 import com.foqos.android.service.accessibility.AccessibilityBlockPolicy
+import com.foqos.android.service.accessibility.CameraAppResolver
 import com.foqos.android.service.accessibility.BrowserAuthGrace
 import com.foqos.android.service.accessibility.BlockDecision
 import com.foqos.android.service.accessibility.LauncherVisibleAppFilter
@@ -120,6 +121,7 @@ class UsageStatsPoller @Inject constructor(
         }
         if (packageName == null) return
         val neverBlock = AccessibilityBlockPolicy.neverBlockWithLauncher(currentLauncherPackageName())
+        val defaultCameraPackage = CameraAppResolver.defaultCameraPackage(context)
         val browsers = AccessibilityBlockPolicy.BROWSER_PACKAGES +
             effectiveStates.mapNotNull { it.fullScreenBrowserPackage }
         val allowedSources = effectiveStates.asSequence()
@@ -128,6 +130,7 @@ class UsageStatsPoller @Inject constructor(
             .filter { it !in browsers &&
                 blockPolicy.decideForAppAcrossProfiles(
                     it, effectiveStates, neverBlockPackages = neverBlock,
+                    defaultCameraPackage = defaultCameraPackage,
                 ) == BlockDecision.Allow
             }.toSet()
         val browserAuthGrace = BrowserAuthGrace.tracker.observe(
@@ -141,10 +144,12 @@ class UsageStatsPoller @Inject constructor(
             if (com.foqos.android.service.accessibility.ForegroundAppAccessibilityService.urlInspectionReady) {
                 blockPolicy.decideForAppWithBrowserUrlInspection(
                     packageName, effectiveStates, neverBlockPackages = neverBlock,
+                    defaultCameraPackage = defaultCameraPackage,
                 )
             } else {
                 blockPolicy.decideForAppAcrossProfiles(
                     packageName, effectiveStates, neverBlockPackages = neverBlock,
+                    defaultCameraPackage = defaultCameraPackage,
                 )
             }
         when (decision) {

@@ -158,6 +158,7 @@ class ForegroundAppAccessibilityService : AccessibilityService() {
             )
         }
         val neverBlock = AccessibilityBlockPolicy.neverBlockWithLauncher(currentLauncherPackageName())
+        val defaultCameraPackage = CameraAppResolver.defaultCameraPackage(this)
 
         // Diagnostics only: never emit Settings window text or accessibility-node contents.
         // Log whether Foqos-specific markers are visible, so generic Settings activities can
@@ -200,6 +201,7 @@ class ForegroundAppAccessibilityService : AccessibilityService() {
             .filter { it !in browserPackages &&
                 blockPolicy.decideForAppAcrossProfiles(
                     it, effectiveStates, neverBlockPackages = neverBlock,
+                    defaultCameraPackage = defaultCameraPackage,
                 ) == BlockDecision.Allow
             }.toSet()
         val browserAuthGrace = BrowserAuthGrace.tracker.observe(
@@ -241,6 +243,7 @@ class ForegroundAppAccessibilityService : AccessibilityService() {
             // A positively observed disallowed host is still blocked by the policy.
             val urlDecision = blockPolicy.decideForUrlAcrossProfiles(
                 packageName, observedUrl, effectiveStates, neverBlockPackages = neverBlock,
+                defaultCameraPackage = defaultCameraPackage,
             )
             // Diagnostic metadata only: never log the URL or address-bar contents.
             if (urlDecision !is BlockDecision.Allow && !browserAuthGrace) {
@@ -253,6 +256,7 @@ class ForegroundAppAccessibilityService : AccessibilityService() {
             if (browserAuthGrace) BlockDecision.Allow else blockPolicy.decideForAppAcrossProfiles(
                 packageName, effectiveStates, neverBlockPackages = neverBlock,
                 protectedSettingsScreen = protectedSettingsScreen,
+                defaultCameraPackage = defaultCameraPackage,
             )
         }
 

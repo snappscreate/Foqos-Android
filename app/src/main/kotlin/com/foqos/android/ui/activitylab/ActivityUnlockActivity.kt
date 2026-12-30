@@ -140,8 +140,17 @@ private fun ActivityUnlockCapture(
     val camera = remember { ActivityCamera(context) }
     var testKind by remember { mutableStateOf(ActivityTargetKind.COUNT) }
     var testAmountText by remember { mutableStateOf("30") }
-    val testMaximum = if (testKind == ActivityTargetKind.COUNT) 300 else 180
-    val testAmount = testAmountText.toIntOrNull()?.takeIf { it in 1..testMaximum }
+    var testSecondText by remember { mutableStateOf("0") }
+    val testAmount = if (testKind == ActivityTargetKind.COUNT) {
+        testAmountText.toIntOrNull()?.takeIf { it in 1..300 }
+    } else {
+        val minutes = testAmountText.toIntOrNull()
+        val secondsValue = testSecondText.toIntOrNull()
+        if (minutes != null && secondsValue != null && minutes in 0..720 &&
+            secondsValue in 0..59 && minutes * 60 + secondsValue in 1..43_200)
+            minutes * 60 + secondsValue else null
+    }
+    val testMaximum = if (testKind == ActivityTargetKind.COUNT) 300 else 720
     val target = if (isTest) testAmount?.let { ActivityTarget(testKind, it) } else configuredTarget
     val targetSeconds = target?.durationSeconds()
     // Existing MINUTES goals stay minute-based; new SECONDS goals are exact.
@@ -246,33 +255,55 @@ private fun ActivityUnlockCapture(
                 Text("テストの達成条件", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    listOf(ActivityTargetKind.COUNT to "回数", ActivityTargetKind.MINUTES to "時間")
+                    listOf(ActivityTargetKind.COUNT to "回数", ActivityTargetKind.SECONDS to "時間")
                         .forEach { (kind, label) ->
                             FilterChip(
                                 selected = testKind == kind,
                                 enabled = phase == CapturePhase.READY,
                                 onClick = {
                                     testKind = kind
-                                    testAmountText = if (kind == ActivityTargetKind.COUNT) "30" else "5"
+                                    testAmountText = if (kind == ActivityTargetKind.COUNT) "30" else "0"
+                                    testSecondText = if (kind == ActivityTargetKind.COUNT) "0" else "30"
                                 },
                                 label = { Text(label) },
                             )
                         }
-                    Spacer(Modifier.weight(1f))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     OutlinedTextField(
                         value = testAmountText,
                         onValueChange = { raw ->
                             if (raw.length <= 3 && raw.all(Char::isDigit)) testAmountText = raw
                         },
                         enabled = phase == CapturePhase.READY,
-                        modifier = Modifier.width(108.dp),
+                        modifier = Modifier.weight(1f),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         suffix = { Text(if (testKind == ActivityTargetKind.COUNT) "回" else "分") },
                         isError = testAmount == null,
                     )
+                    if (testKind == ActivityTargetKind.SECONDS) {
+                        OutlinedTextField(
+                            value = testSecondText,
+                            onValueChange = { raw ->
+                                if (raw.length <= 2 && raw.all(Char::isDigit)) testSecondText = raw
+                            },
+                            enabled = phase == CapturePhase.READY,
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            suffix = { Text("秒") },
+                            isError = testAmount == null,
+                        )
+                    }
                 }
-                if (testAmount == null) Text("1〜${testMaximum}の数値を入力してね。",
+                if (testAmount == null) Text(
+                    if (testKind == ActivityTargetKind.COUNT) "1〜300回で入力してね。"
+                    else "時間は0分1秒〜720分0秒、秒欄は0〜59で入力してね。",
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             if (targetMinutes != null && !shortTimed) {

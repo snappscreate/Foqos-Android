@@ -13,13 +13,23 @@ data class ActivityChallengeSet(
     val targets: Map<String, ActivityTarget> = emptyMap(),
 )
 
-enum class ActivityTargetKind { COUNT, MINUTES }
+enum class ActivityTargetKind { COUNT, MINUTES, SECONDS }
 
 data class ActivityTarget(
     val kind: ActivityTargetKind = ActivityTargetKind.COUNT,
     val amount: Int = 30,
 ) {
-    fun description(): String = if (kind == ActivityTargetKind.COUNT) "${amount}回" else "${amount}分"
+    fun durationSeconds(): Long? = when (kind) {
+        ActivityTargetKind.COUNT -> null
+        ActivityTargetKind.MINUTES -> amount.toLong() * 60L
+        ActivityTargetKind.SECONDS -> amount.toLong()
+    }
+
+    fun description(): String = when (kind) {
+        ActivityTargetKind.COUNT -> "${amount}回"
+        ActivityTargetKind.MINUTES -> "${amount}分"
+        ActivityTargetKind.SECONDS -> "${amount / 60}分${amount % 60}秒"
+    }
 
     companion object {
         /** Best-effort draft migration only; existing saved definitions remain untouched. */
@@ -68,7 +78,7 @@ class ActivityChallengeSetStore(context: Context) {
                 id = entry.optString("id").takeIf { it.isNotBlank() }
                     ?: return@mapNotNull null,
                 conditionIds = ids,
-                pauseMinutes = entry.optInt("minutes", 10).coerceIn(1, 180),
+                pauseMinutes = entry.optInt("minutes", 10).coerceAtLeast(1),
                 targets = readTargets(entry),
             )
         }
@@ -91,7 +101,7 @@ class ActivityChallengeSetStore(context: Context) {
             val data = json.optJSONObject(id) ?: return@mapNotNull null
             val kind = runCatching { ActivityTargetKind.valueOf(data.optString("kind")) }
                 .getOrDefault(ActivityTargetKind.COUNT)
-            id to ActivityTarget(kind, data.optInt("amount", 30).coerceIn(1, 720))
+            id to ActivityTarget(kind, data.optInt("amount", 30).coerceIn(1, if (kind == ActivityTargetKind.SECONDS) 43_200 else 720))
         }.toMap()
     }
 
@@ -114,7 +124,7 @@ class ActivityChallengeSetStore(context: Context) {
                 id = entry.optString("id").takeIf(String::isNotBlank)
                     ?: return@mapNotNull null,
                 conditionIds = ids,
-                pauseMinutes = entry.optInt("minutes", 10).coerceIn(1, 180),
+                pauseMinutes = entry.optInt("minutes", 10).coerceAtLeast(1),
                 targets = readTargets(entry),
             )
         }
@@ -123,9 +133,9 @@ class ActivityChallengeSetStore(context: Context) {
     private fun writeGroups(key: String, profileId: String, value: List<ActivityChallengeSet>) {
         require(value.all { it.conditionIds.isNotEmpty() &&
             it.conditionIds.size == it.conditionIds.distinct().size &&
-            it.pauseMinutes in 1..180 &&
+            it.pauseMinutes in 1..100_000 &&
             it.targets.keys.all(it.conditionIds::contains) &&
-            it.targets.values.all { target -> target.amount in 1..720 } })
+            it.targets.values.all { target -> target.amount in 1..(if (target.kind == ActivityTargetKind.SECONDS) 43_200 else 720) } })
         val encoded = JSONArray().apply {
             value.forEach { set ->
                 put(JSONObject().put("id", set.id).put("minutes", set.pauseMinutes)

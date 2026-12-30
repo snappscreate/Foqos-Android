@@ -143,15 +143,17 @@ private fun ActivityUnlockCapture(
     val testMaximum = if (testKind == ActivityTargetKind.COUNT) 300 else 180
     val testAmount = testAmountText.toIntOrNull()?.takeIf { it in 1..testMaximum }
     val target = if (isTest) testAmount?.let { ActivityTarget(testKind, it) } else configuredTarget
-    val targetMinutes = target?.takeIf { it.kind == ActivityTargetKind.MINUTES }?.amount
+    val targetSeconds = target?.durationSeconds()
+    // Existing MINUTES goals stay minute-based; new SECONDS goals are exact.
+    val targetMinutes = targetSeconds?.let { ((it + 59L) / 60L).toInt() }
     var timedContinuous by remember { mutableStateOf(false) }
-    val shortTimed = targetMinutes != null && targetMinutes <= 1
-    val longTimedContinuous = targetMinutes != null && !shortTimed && timedContinuous
-    val unlimited = (targetMinutes != null && !shortTimed && !timedContinuous) ||
+    val shortTimed = targetSeconds != null && targetSeconds <= 60L
+    val longTimedContinuous = targetSeconds != null && !shortTimed && timedContinuous
+    val unlimited = (targetSeconds != null && !shortTimed && !timedContinuous) ||
         (target == null && !isTest && legacyUnlimited)
     val continuousCount = target?.kind == ActivityTargetKind.COUNT
-    val minimumCaptureMillis = targetMinutes?.times(60_000L)
-    val autoDurationMillis = if (targetMinutes != null) minimumCaptureMillis ?: 60_000L
+    val minimumCaptureMillis = targetSeconds?.times(1_000L)
+    val autoDurationMillis = if (targetSeconds != null) minimumCaptureMillis ?: 60_000L
         else seconds * 1000L
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -330,14 +332,14 @@ private fun ActivityUnlockCapture(
                     Text("カメラの使用を許可")
                 }
             }
-            Text("${if (unlimited) "ランダム間欠撮影・480p・無音" else if (longTimedContinuous) "連続撮影（試験）・480p・無音" else if (continuousCount) "連続撮影・手動終了" else if (shortTimed) "連続撮影・1分で自動終了" else "撮影上限 ${seconds}秒"} / 開始前 ${countdown}秒 / ${if (frontCamera) "前面" else "背面"}カメラ")
+            Text("${if (unlimited) "ランダム間欠撮影・480p・無音" else if (longTimedContinuous) "連続撮影（試験）・480p・無音" else if (continuousCount) "連続撮影・手動終了" else if (shortTimed) "連続撮影・設定秒数で自動終了" else "撮影上限 ${seconds}秒"} / 開始前 ${countdown}秒 / ${if (frontCamera) "前面" else "背面"}カメラ")
             if (targetMinutes != null && (phase == CapturePhase.RECORDING ||
                     phase == CapturePhase.PAUSED || phase == CapturePhase.RESUME_COUNTDOWN ||
                     phase == CapturePhase.JUDGING || verdict != null)) {
                 val durationMs = minimumCaptureMillis!!.coerceAtLeast(1L)
                 val progress = (activityElapsedMs.toFloat() / durationMs).coerceIn(0f, 1f)
                 Text("活動時間：%02d:%02d / %d分".format(
-                    activityElapsedMs / 60_000L, (activityElapsedMs / 1000L) % 60L, targetMinutes))
+                    activityElapsedMs / 60_000L, (activityElapsedMs / 1000L) % 60L, target?.description().orEmpty()))
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 if (unlimited && capturedWindows.isNotEmpty()) {
                     Text("撮影区間（緑）／未撮影区間（グレー）",

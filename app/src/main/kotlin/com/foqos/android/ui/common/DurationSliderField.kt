@@ -34,6 +34,7 @@ fun DurationSliderField(
     unit: String = "分",
     step: Int = 1,
     compact: Boolean = false,
+    maxInputValue: Int = range.last,
 ) {
     require(!range.isEmpty())
     var text by remember { mutableStateOf(value.toString()) }
@@ -55,7 +56,7 @@ fun DurationSliderField(
                 onValueChange = { raw ->
                     if (raw.length <= 6 && raw.all(Char::isDigit)) {
                         text = raw
-                        raw.toIntOrNull()?.takeIf { it in range }?.let(onValueChange)
+                        raw.toIntOrNull()?.takeIf { it in range.first..maxInputValue }?.let(onValueChange)
                     }
                 },
                 modifier = Modifier.width(if (compact) 100.dp else 110.dp).onFocusChanged {

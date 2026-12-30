@@ -13,7 +13,6 @@ object CameraAppResolver {
     fun defaultCameraPackage(context: Context): String? {
         val pm = context.packageManager
         val cameraIntents = listOf(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CAMERA),
             Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
             Intent(MediaStore.ACTION_IMAGE_CAPTURE),
         )

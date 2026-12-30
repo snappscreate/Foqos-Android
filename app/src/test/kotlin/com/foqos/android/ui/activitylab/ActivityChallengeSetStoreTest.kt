@@ -86,6 +86,15 @@ class ActivityChallengeSetStoreTest {
             .isEqualTo(ActivityTarget(ActivityTargetKind.MINUTES, 20))
     }
 
+    @Test fun legacyMinuteGoalStillMeansFullMinutes() {
+        val old = ActivityTarget(ActivityTargetKind.MINUTES, 5)
+        assertThat(old.durationSeconds()).isEqualTo(300L)
+        assertThat(old.description()).isEqualTo("5分")
+        val seconds = ActivityTarget(ActivityTargetKind.SECONDS, 35)
+        assertThat(seconds.durationSeconds()).isEqualTo(35L)
+        assertThat(seconds.description()).isEqualTo("0分35秒")
+    }
+
     @Test fun secondsGoalAndThousandMinuteRewardSurvivePersistence() {
         val id = java.util.UUID.randomUUID().toString()
         val store = ActivityChallengeSetStore(context)

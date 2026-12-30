@@ -86,6 +86,25 @@ class ActivityChallengeSetStoreTest {
             .isEqualTo(ActivityTarget(ActivityTargetKind.MINUTES, 20))
     }
 
+    @Test fun secondsGoalAndThousandMinuteRewardSurvivePersistence() {
+        val id = java.util.UUID.randomUUID().toString()
+        val store = ActivityChallengeSetStore(context)
+        try {
+            val item = ActivityChallengeSet(
+                conditionIds = listOf("move"),
+                pauseMinutes = 1000,
+                targets = mapOf("move" to ActivityTarget(ActivityTargetKind.SECONDS, 35)),
+            )
+            store.save(id, listOf(item))
+            val restored = store.sets(id).single()
+            assertThat(restored.pauseMinutes).isEqualTo(1000)
+            assertThat(restored.targets["move"]?.durationSeconds()).isEqualTo(35L)
+            assertThat(restored.targets["move"]?.description()).isEqualTo("0分35秒")
+        } finally {
+            store.deleteProfile(id)
+        }
+    }
+
     @Test fun targetKindAndAmountRoundTripForEachMovement() {
         val id = UUID.randomUUID().toString()
         val store = ActivityChallengeSetStore(context)
